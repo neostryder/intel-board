@@ -116,6 +116,25 @@ describe('board workflows', () => {
     expect(await (await f.request('/api/v1/svc/supersession-candidates', 'seed')).text()).toContain('family_version');
   });
 
+  it('lets ingest append dispositions and route a pick while reserving declines for owners', async () => {
+    const f = fixture();
+    const path = '/api/v1/svc/dispositions';
+    const entry_id = id(15);
+    const write = (input: Record<string, unknown>, key: string) => f.request(path, 'seed', 'POST', { entry_id, ...input }, { 'Idempotency-Key': key });
+    expect((await write({}, 'watch')).status).toBe(200);
+    expect((await write({ disposition: 'deferred' }, 'defer')).status).toBe(200);
+    const picked = { disposition: 'picked', run_id: id(801), proposal: { destination: 'Sample destination', disposition: 'other' } };
+    expect((await write(picked, 'pick')).status).toBe(200);
+    expect((await write(picked, 'pick')).status).toBe(200);
+    expect((await write({ disposition: 'done' }, 'done')).status).toBe(200);
+    const denied = await write({ disposition: 'declined' }, 'decline');
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).toContain('Only an owner can decline');
+    const history = await f.storage.all(f.q('SELECT disposition FROM dispositions WHERE entry_id = ? ORDER BY rowid', entry_id));
+    expect(history.map(row => row.disposition)).toEqual(['watching', 'deferred', 'picked', 'done']);
+    expect(await f.storage.all(f.q('SELECT id FROM proposals WHERE entry_id = ? AND destination = ?', entry_id, 'Sample destination'))).toHaveLength(1);
+  });
+
   it('publishes ranking runs independently and computes safe signals', async () => {
     const f = fixture();
     const before = await f.get('/api/v1/arenas/local-language');

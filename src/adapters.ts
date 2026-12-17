@@ -50,13 +50,16 @@ ports.scanner.register('heuristic', () => ({
     return { verdict: score >= 0.6 ? 'flagged' : 'clear', score };
   },
 }));
-ports.scanner.register('http', context => ({
-  async scan(text) {
-    const result = await (await post(context, 'SCANNER_URL', { text })).json() as { verdict: string; score: number };
-    if (!['clear', 'flagged'].includes(result.verdict) || !Number.isFinite(result.score) || result.score < 0 || result.score > 1) throw new Error('Invalid scan result');
-    return { verdict: result.verdict === 'flagged' || result.score >= 0.6 ? 'flagged' : 'clear', score: result.score };
-  },
-}));
+ports.scanner.register('http', context => {
+  if (setting(context.env, 'SCANNER_PREAPPROVAL_POLICY') !== 'non-model') throw new Error('The scanner must be a non-model control');
+  return {
+    async scan(text) {
+      const result = await (await post(context, 'SCANNER_URL', { text })).json() as { verdict: string; score: number };
+      if (!['clear', 'flagged'].includes(result.verdict) || !Number.isFinite(result.score) || result.score < 0 || result.score > 1) throw new Error('Invalid scan result');
+      return { verdict: result.verdict === 'flagged' || result.score >= 0.6 ? 'flagged' : 'clear', score: result.score };
+    },
+  };
+});
 ports.embedder.register('none', () => ({ embed: async () => null }));
 ports.embedder.register('http', context => ({
   async embed(text) {
@@ -93,7 +96,7 @@ export function adapters(env: Env) {
     ...context,
     identity: ports.identity.select(setting(env, 'IDENTITY', 'access'), context),
     human: ports.human.select(setting(env, 'HUMAN_CHECK', 'turnstile'), context),
-    scanner: ports.scanner.select(setting(env, 'SCANNER', setting(env, 'SCANNER_URL') ? 'http' : 'heuristic'), context),
+    scanner: ports.scanner.select(setting(env, 'SCANNER', 'heuristic'), context),
     embedder: ports.embedder.select(setting(env, 'EMBEDDER', setting(env, 'EMBEDDER_URL') ? 'http' : 'none'), context),
     notifier: ports.notifier.select(setting(env, 'NOTIFIER', setting(env, 'NOTIFY_WEBHOOK_URL') ? 'webhook' : 'none'), context),
     exporter: ports.exporter.select(setting(env, 'EXPORTER', 'pull'), context),

@@ -20,7 +20,7 @@ The Worker uses small TypeScript interfaces and named factories. The ports regis
 | Process launch | `child` | The CLI `process` adapter starts an executable with argument arrays. |
 | Client rendering | Native DOM and a compact Markdown renderer | The application registers route renderers and the dossier body renderer in `public/core.js`. |
 
-The Worker has no fixed private adapter hostname. Use the transport hook to supply proxy-aware fetch behavior or a local stub. The default HTTP clients use an explicit configured URL, send JSON, and reject redirects. The HTTP submission scanner receives the submitted text and URL for classification, so a scanner configuration should use a service trusted to handle that text. The application never opens the submitted URL.
+The Worker has no fixed private adapter hostname. Use the transport hook to supply proxy-aware fetch behavior or a local stub. The default HTTP clients use an explicit configured URL, send JSON, and reject redirects. The default submission scanner runs locally. An administrator who operates a deterministic remote scanner can set `SCANNER=http`, `SCANNER_URL`, and `SCANNER_PREAPPROVAL_POLICY=non-model`. Every pre-approval scanner must use non-model rules and must keep submitted text and URLs out of model services, telemetry, and URL fetches. Model-backed assessment starts after owner approval.
 
 ## Register a Worker adapter
 

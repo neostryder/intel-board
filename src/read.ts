@@ -40,10 +40,10 @@ export class Reader {
     const rows = (items: Row[]) => items.filter(item => visible(item.visibility, tier));
     const core = rows(raw.entries).filter(row => owner || row.stage === 'tracked');
     const entries = byId(core);
-    const privateSeries = new Set(raw.source_series.filter(row => ['newsletter', 'mailbox'].includes(String(row.shape))).map(row => row.id));
-    const sourceRows = rows(raw.sources).filter(row => owner || (!['email', 'conversation'].includes(String(row.kind)) && !privateSeries.has(row.series_id)));
-    const sourceIds = byId(sourceRows);
     const series = byId(rows(raw.source_series));
+    const privateSeries = new Set(raw.source_series.filter(row => ['newsletter', 'mailbox'].includes(String(row.shape))).map(row => row.id));
+    const sourceRows = rows(raw.sources).filter(row => owner || (!['email', 'conversation'].includes(String(row.kind)) && (row.series_id == null || (series.has(row.series_id) && !privateSeries.has(row.series_id)))));
+    const sourceIds = byId(sourceRows);
     const seriesSignals = new Map(raw.series_signals.map(row => [row.series_id, row]));
     const sightings = rows(raw.sightings).filter(row => entries.has(row.entry_id) && sourceIds.has(row.source_id))
       .map(row => expose(row, 'id source_id entry_id seen_at locator paraphrase stance visibility'));
@@ -171,6 +171,11 @@ export class Reader {
   async submissionQueue() {
     if (this.principal.tier !== 'owner') return [];
     return (await this.storage.all(q('SELECT * FROM submissions ORDER BY created_at DESC'))).map(row => omit(row, 'user_id'));
+  }
+
+  async approvedSubmissions() {
+    if (this.principal.role !== 'ingest') return [];
+    return this.storage.all(q("SELECT id, url, canonical_url, note, state, created_at FROM submissions WHERE state = 'approved' ORDER BY created_at DESC, id DESC"));
   }
 
   async account() {

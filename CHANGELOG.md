@@ -16,8 +16,11 @@
 ### Fixed
 
 - [public] Both Codex palettes have AA contrast for normal text and status chips on their supported backgrounds.
+- [service] Scoped intake clients can append dispositions and route picks to a destination.
 
 ### Security
 
 - [public] Human verification and tier-scoped projections protect REST, previews, search, and alternate entry representations.
 - [owner] Foreign keys, schema validation, write limits, and atomic service transactions guard intake and workflow records.
+- [service] Access assertions use separate application audiences, and service writes require replay keys.
+- [owner] Source visibility, approved intake, and sign-out enforce their authorization boundaries.

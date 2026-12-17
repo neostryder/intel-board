@@ -2379,6 +2379,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2440,6 +2441,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2493,6 +2495,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2546,6 +2549,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2599,6 +2603,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2660,6 +2665,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2713,6 +2719,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2766,6 +2773,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2827,6 +2835,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2880,6 +2889,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2933,6 +2943,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -2986,6 +2997,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3039,6 +3051,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3092,6 +3105,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3145,6 +3159,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3206,6 +3221,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3259,6 +3275,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3312,6 +3329,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3365,6 +3383,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3418,6 +3437,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3471,6 +3491,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3524,6 +3545,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3577,6 +3599,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3638,6 +3661,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3728,6 +3752,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 128
@@ -3957,6 +3982,170 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/page"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 error response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Append a service disposition",
+        "security": [
+          {
+            "AccessJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "entry_id": {
+                    "type": "string",
+                    "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                  },
+                  "disposition": {
+                    "type": "string",
+                    "enum": [
+                      "picked",
+                      "deferred",
+                      "watching",
+                      "done"
+                    ],
+                    "default": "watching"
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 8000
+                  },
+                  "trigger_at": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "string",
+                            "format": "date"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trigger_kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 240
+                  },
+                  "run_id": {
+                    "type": "string",
+                    "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                  },
+                  "proposal": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "destination": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "disposition": {
+                        "type": "string",
+                        "enum": [
+                          "add_to_catalog",
+                          "add_provider",
+                          "install_skill",
+                          "build_feature",
+                          "upgrade",
+                          "watch",
+                          "other"
+                        ]
+                      },
+                      "effort": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "small",
+                          "medium",
+                          "large"
+                        ]
+                      },
+                      "risk": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "what_would_change_the_call": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "run_id": {
+                        "type": "string",
+                        "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                      }
+                    },
+                    "required": [
+                      "destination",
+                      "disposition"
+                    ]
+                  }
+                },
+                "required": [
+                  "entry_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
                 }
               }
             }
@@ -9266,6 +9455,60 @@
         }
       }
     },
+    "/api/v1/svc/mcp": {
+      "post": {
+        "summary": "Call the service MCP endpoint",
+        "security": [
+          {
+            "AccessJWT": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/rpc"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 error response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Required for write tools.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ]
+      }
+    },
     "/e/{slug}.json": {
       "get": {
         "summary": "Read entry JSON",
@@ -9649,20 +9892,12 @@
       }
     },
     "/auth/logout": {
-      "get": {
-        "summary": "Handle the Access sign-in session",
+      "post": {
+        "summary": "Clear the browser session and redirect to logout",
         "security": [],
         "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true
-                }
-              }
-            }
+          "303": {
+            "description": "Redirect to the logout destination"
           },
           "default": {
             "description": "RFC 9457 error response",

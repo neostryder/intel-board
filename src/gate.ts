@@ -80,6 +80,8 @@ export async function gate(request: Request, env: Env, route: (scope: RequestSco
       return secure(new Response(null, { status: 303, headers: { Location: nextPath(url.searchParams.get('next'), request), 'Cache-Control': 'no-store' } }));
     }
     if (pathname === '/auth/logout') {
+      if (request.method !== 'POST') return secure(problem(405, 'Logout requires POST', { Allow: 'POST' }));
+      if (request.headers.get('Origin') !== url.origin || request.headers.get('Sec-Fetch-Site') === 'cross-site') return secure(problem(403, 'Origin denied'));
       const logout = setting(env, 'LOCAL_DEV') === 'true' ? '/' : '/cdn-cgi/access/logout';
       const headers = new Headers({ Location: logout, 'Cache-Control': 'no-store', 'Clear-Site-Data': '"storage"' });
       for (const name of ['intel_human', 'CF_Authorization']) {

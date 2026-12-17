@@ -4,7 +4,7 @@ import { fixedClock, base64url } from '../src/ports';
 
 const origin = 'https://example.com';
 const clock = fixedClock(new Date('2026-01-01T00:00:00Z'));
-const env = { ACCESS_TEAM_DOMAIN: 'team.example', ACCESS_AUDS: 'board', SERVICE_TOKENS: '{"worker":"ingest"}', OWNER_EMAILS: 'owner@example.com' };
+const env = { ACCESS_TEAM_DOMAIN: 'team.example', ACCESS_SIGN_IN_AUD: 'board', ACCESS_OWNER_AUD: 'owner', ACCESS_SERVICE_AUD: 'service', SERVICE_TOKENS: '{"worker":"ingest"}', OWNER_EMAILS: 'owner@example.com' };
 
 describe('identity and human access', () => {
   it('verifies signed claims, rejects invalid claims, and maps the service role', async () => {
@@ -14,12 +14,13 @@ describe('identity and human access', () => {
     const identity = accessIdentity(env, clock, { async fetch() { fetches++; return Response.json({ keys: [key] }); } });
     const encode = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)));
     async function request(claims: Record<string, unknown>, tamper = false) {
+      const service = claims.common_name !== undefined;
       const token = encode({ alg: 'RS256', kid: 'key' }) + '.' + encode({
-        iss: 'https://team.example', aud: ['board'], exp: clock.now().valueOf() / 1000 + 600, ...claims,
+        type: 'app', iss: 'https://team.example', aud: [service ? 'service' : 'board'], sub: '', exp: clock.now().valueOf() / 1000 + 600, ...claims,
       });
       const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(token)));
       if (tamper) signature[0] ^= 1;
-      return identity.authenticate(new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token + '.' + base64url(signature) } }));
+      return identity.authenticate(new Request(origin + (service ? '/api/v1/svc/mcp' : '/'), { headers: { 'Cf-Access-Jwt-Assertion': token + '.' + base64url(signature) } }));
     }
     expect(await request({ sub: 'person', email: 'owner@example.com' })).toMatchObject({ tier: 'owner' });
     expect(await request({ sub: 'person', email: 'member@example.com' })).toMatchObject({ tier: 'signed_in' });
@@ -38,6 +39,31 @@ describe('identity and human access', () => {
     expect(await identity.authenticate(new Request(origin, { headers: { 'X-Intel-Dev-Service': 'worker' } }))).toBeNull();
     for (const target of ['//example.net', '/\\example.net', 'https://example.net', '/\n/example.net']) expect(nextPath(target, new Request(origin))).toBe('/');
     expect(nextPath('/e/sample?x=1', new Request(origin))).toBe('/e/sample?x=1');
+  });
+
+  it('binds signed application assertions to their principal and ingress', async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    const key = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'key' };
+    const identity = accessIdentity({ ...env, ACCESS_SIGN_IN_AUD: 'board', ACCESS_OWNER_AUD: 'owner', ACCESS_SERVICE_AUD: 'service' }, clock, { async fetch() { return Response.json({ keys: [key] }); } });
+    const encode = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)));
+    async function authenticate(path: string, claims: Record<string, unknown>, cookie = false) {
+      const token = encode({ alg: 'RS256', kid: 'key' }) + '.' + encode({ type: 'app', iss: 'https://team.example', exp: clock.now().valueOf() / 1000 + 600, ...claims });
+      const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(token));
+      const signed = token + '.' + base64url(new Uint8Array(signature));
+      return identity.authenticate(new Request(origin + path, { headers: cookie ? { Cookie: 'CF_Authorization=' + signed } : { 'Cf-Access-Jwt-Assertion': signed } }));
+    }
+    const service = { sub: '', common_name: 'worker' };
+    const human = { sub: 'person', email: 'owner@example.com' };
+    expect(await authenticate('/api/v1/svc/mcp', { ...service, aud: ['board'] })).toBeNull();
+    expect(await authenticate('/api/v1/svc/mcp', { ...service, aud: ['service'] })).toMatchObject({ role: 'ingest' });
+    expect(await authenticate('/api/v1/svc/mcp', { ...service, aud: ['service'] }, true)).toBeNull();
+    expect(await authenticate('/api/v1/svc/mcp', { ...service, aud: ['service'], sub: 'person' })).toBeNull();
+    expect(await authenticate('/api/v1/svc/mcp', { ...service, aud: ['service'], type: 'org' })).toBeNull();
+    expect(await authenticate('/api/v1/owner/events', { ...human, aud: ['board'] })).toBeNull();
+    expect(await authenticate('/api/v1/owner/events', { ...human, aud: ['owner'] })).toMatchObject({ tier: 'owner' });
+    expect(await authenticate('/auth/login', { ...human, aud: ['owner'] })).toBeNull();
+    expect(await authenticate('/mcp', { ...human, aud: ['board'], iss: 'https://wrong.example' })).toBeNull();
+    expect(await authenticate('/mcp', { ...human, aud: ['board'] }, true)).toMatchObject({ tier: 'owner' });
   });
 
   it('verifies, rotates, and expires session cookies', async () => {

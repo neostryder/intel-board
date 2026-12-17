@@ -24,7 +24,7 @@ export async function serviceRead(scope: RequestScope, resource: string) {
   }
   if (principal.role === 'reader') reject(403, 'This service role cannot read the resource');
   if (resource === 'pending-submissions' && principal.role === 'ingest') {
-    return page((await reader.submissionQueue()).filter(row => row.state === 'approved'), url);
+    return page(await reader.approvedSubmissions(), url);
   }
   if (resource === 'seen') {
     const inputs = (url.searchParams.get('fingerprints') ?? '').split(',').filter(Boolean);
@@ -82,10 +82,10 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
   const input = payload ?? await body(scope.request);
   const writer = new Writer(scope);
   const key = scope.request.headers.get('Idempotency-Key');
-  if (key) {
-    const replay = await writer.replay(key, input);
-    if (replay) return replay;
-  }
+  if (!key) reject(400, 'Idempotency-Key is required');
+  if (key.length > 128 || !/^[\x21-\x7e]+$/.test(key)) reject(400, 'Invalid idempotency key');
+  const replay = await writer.replay(key, input);
+  if (replay) return replay;
   let output: Row;
   if (resource === 'batch') {
     const allowed = ['entries', 'sources', 'facts', 'sightings', 'reports', 'fit', 'measurements', 'links', 'source-links'];
@@ -112,6 +112,19 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     }
     if (!items.length || items.length > 80) reject(422, 'A batch requires between one and eighty records');
     output = { items };
+  } else if (resource === 'dispositions' && !id && scope.request.method === 'POST') {
+    const { proposal, run_id, ...decision } = input;
+    const disposition = decision.disposition === undefined ? 'watching' : decision.disposition;
+    if (disposition === 'declined') reject(403, 'Only an owner can decline an entry');
+    if (proposal !== undefined && disposition !== 'picked') reject(422, 'Only a pick can include a proposal');
+    if (run_id !== undefined) await writer.touchRun(value('id', run_id), 'entry', value('id', decision.entry_id));
+    output = writer.disposition({ ...decision, disposition });
+    if (proposal !== undefined) {
+      const fields = record(proposal);
+      if (fields.entry_id !== undefined || fields.run_id !== undefined) reject(422, 'Use the disposition entry and run for its proposal');
+      const routed = await writer.route({ ...fields, entry_id: decision.entry_id, ...(run_id === undefined ? {} : { run_id }) });
+      output.proposal_id = routed.result.id;
+    }
   } else if (resource === 'assessments' && !id) {
     output = await writer.assessment(input);
   } else if (resource === 'rechecks' && id) {

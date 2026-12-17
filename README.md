@@ -35,13 +35,13 @@ The Worker reads Wrangler variables and Worker secrets with defaults for optiona
 | Setting | Purpose |
 | --- | --- |
 | `SITE_NAME`, `SITE_ORIGIN` | Site label and canonical origin. |
-| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDS` | Team JWKS host and comma-separated Access audiences. |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_SIGN_IN_AUD`, `ACCESS_OWNER_AUD`, `ACCESS_SERVICE_AUD` | Team JWKS host and distinct Access application audiences. |
 | `OWNER_EMAILS`, `SERVICE_TOKENS` | Owner email allowlist and JSON service common-name-to-role map. |
 | `HUMAN_CHECK`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | Verification adapter and widget credentials. |
 | `HUMAN_COOKIE_SECRET`, `HUMAN_TTL_HOURS` | Signing secret and lifetime. The default lifetime is 12 hours. |
 | `BOT_UA_ALLOWLIST`, `TRUSTED_BOT_HEADER` | Optional rules for public previews. |
 | `DAILY_SUBMISSION_CAP` | UTC daily cap for each user. The default is five. |
-| `EMBEDDER_URL`, `EMBEDDER_MODEL`, `SCANNER_URL` | Optional vector and scan adapters. |
+| `EMBEDDER_URL`, `EMBEDDER_MODEL`, `SCANNER_URL` | Optional vector and scan adapters. The remote scanner requires `SCANNER=http` and `SCANNER_PREAPPROVAL_POLICY=non-model`. |
 | `NOTIFY_WEBHOOK_URL`, `NOTIFY_WEBHOOK_SECRET` | Optional webhook and HMAC signing secret. |
 | `EXPORTER`, `EXPORT_WEBHOOK_URL`, `EXPORT_WEBHOOK_SECRET`, `EXPORT_TIER` | Optional scheduled push export. Push uses the public tier by default. |
 | `PRIVATE_FIELDS`, `KIND_QUADRANTS` | Comma-separated private field names and optional JSON kind-to-quadrant map. |

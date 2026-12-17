@@ -24,6 +24,7 @@ export function fixture() {
     ASSETS: { async fetch() { return new Response(index, { headers: { 'Content-Type': 'text/html' } }); } },
   };
   let cookie = '';
+  let operation = 0;
   const account = new Set(['member', 'other', 'owner']);
   async function request(path: string, caller: Caller = 'guest', method = 'GET', data?: Row, init?: HeadersInit) {
     if (caller === 'guest' && !cookie) {
@@ -38,6 +39,7 @@ export function fixture() {
       headers.set('X-Intel-Dev-Email', caller + '@example.com');
     }
     if (['seed', 'backup', 'reader'].includes(caller)) headers.set('X-Intel-Dev-Service', caller);
+    if (caller === 'seed' && !['GET', 'HEAD'].includes(method) && !headers.has('Idempotency-Key')) headers.set('Idempotency-Key', 'fixture-' + ++operation);
     if (data) headers.set('Content-Type', 'application/json');
     return worker.fetch(new Request('http://localhost' + path, { method, headers, body: data ? JSON.stringify(data) : undefined }), env);
   }

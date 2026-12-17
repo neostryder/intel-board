@@ -38,7 +38,10 @@ const parse = <T>(part: string): T => JSON.parse(new TextDecoder().decode(unbase
 export function accessIdentity(env: Env, clock: Clock, transport: Transport): Identity {
   const domain = setting(env, 'ACCESS_TEAM_DOMAIN').toLowerCase();
   const issuer = 'https://' + domain;
-  const audiences = setting(env, 'ACCESS_AUDS').split(',').map(value => value.trim()).filter(Boolean);
+  const signInAudience = setting(env, 'ACCESS_SIGN_IN_AUD').trim();
+  const ownerAudience = setting(env, 'ACCESS_OWNER_AUD').trim();
+  const serviceAudience = setting(env, 'ACCESS_SERVICE_AUD').trim();
+  const audiences = [signInAudience, ownerAudience, serviceAudience].filter(Boolean);
   let keys: Jwk[] = [];
   let expires = 0;
   let refreshed = -Infinity;
@@ -59,8 +62,11 @@ export function accessIdentity(env: Env, clock: Clock, transport: Transport): Id
 
   return {
     async authenticate(request) {
-      const jwt = request.headers.get('Cf-Access-Jwt-Assertion') ?? cookies(request).get('CF_Authorization');
-      if (!jwt || jwt.length > 16_384 || !/^[a-z0-9][a-z0-9.-]+\.[a-z]+$/.test(domain) || !audiences.length) return null;
+      const path = new URL(request.url).pathname;
+      const ingress = path === '/api/v1/svc' || path.startsWith('/api/v1/svc/');
+      const assertion = request.headers.get('Cf-Access-Jwt-Assertion');
+      const jwt = assertion ?? (ingress ? null : cookies(request).get('CF_Authorization'));
+      if (!jwt || jwt.length > 16_384 || !/^[a-z0-9][a-z0-9.-]+\.[a-z]+$/.test(domain) || new Set(audiences).size !== audiences.length) return null;
       try {
         const parts = jwt.split('.');
         if (parts.length !== 3) return null;
@@ -69,7 +75,14 @@ export function accessIdentity(env: Env, clock: Clock, transport: Transport): Id
         const claims = parse<Claims>(payload);
         const now = clock.now().valueOf();
         const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-        if (alg !== 'RS256' || typeof kid !== 'string' || claims.iss !== issuer || !aud.some(value => typeof value === 'string' && audiences.includes(value))) return null;
+        const matches = (expected: string) => Boolean(expected) && aud.includes(expected);
+        if (alg !== 'RS256' || typeof kid !== 'string' || claims.iss !== issuer || claims.type !== 'app') return null;
+        if (ingress) {
+          if (!matches(serviceAudience) || matches(signInAudience) || matches(ownerAudience) || claims.sub !== '' || claims.email !== undefined || typeof claims.common_name !== 'string' || !claims.common_name) return null;
+        } else {
+          if (matches(serviceAudience) || claims.common_name !== undefined || typeof claims.sub !== 'string' || !claims.sub || typeof claims.email !== 'string' || !claims.email) return null;
+          if (path === '/auth/login' ? !matches(signInAudience) : path.startsWith('/api/v1/owner/') || path === '/api/v1/owner' ? !matches(ownerAudience) : !matches(signInAudience) && !matches(ownerAudience)) return null;
+        }
         if (typeof claims.exp !== 'number' || claims.exp <= now / 1000 || (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > now / 1000))) return null;
         if (now >= expires) await refresh();
         let jwk = keys.find(key => key.kid === kid && key.kty === 'RSA');
@@ -80,9 +93,7 @@ export function accessIdentity(env: Env, clock: Clock, transport: Transport): Id
         if (!jwk) return null;
         const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
         if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, unbase64(signature), new TextEncoder().encode(header + '.' + payload))) return null;
-        if (typeof claims.common_name === 'string' && !claims.email) return service(env, claims.common_name);
-        if (typeof claims.sub !== 'string' || !claims.sub || typeof claims.email !== 'string' || !claims.email) return null;
-        return user(env, claims.sub, claims.email);
+        return ingress ? service(env, claims.common_name!) : user(env, claims.sub!, claims.email!);
       } catch {
         return null;
       }

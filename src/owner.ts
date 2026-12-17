@@ -94,10 +94,7 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     result = await writer.save('entries', { stage: input.stage, visibility: input.stage === 'tracked' ? input.visibility ?? 'owner' : 'owner' }, key);
     if (input.stage === 'archived') writer.disposition({ entry_id: key, disposition: 'declined', reason: input.reason ?? null });
   } else if (resource === 'route') {
-    result = await writer.save('proposals', input);
-    const entry = requireItem(await writer.find('entries', 'id', String(input.entry_id)));
-    delivery = writer.id();
-    writer.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal: input }) }));
+    ({ result, delivery } = await writer.route(input));
   } else if (['supersede', 'merge'].includes(resource) && key) {
     const entry = requireItem(await writer.find('entries', 'id', key));
     const newer = requireItem(await writer.find('entries', 'id', String(input.newer)));

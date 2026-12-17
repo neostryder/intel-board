@@ -4,6 +4,8 @@ import type { Table } from './rules';
 import { q, sha256 } from './ports';
 import type { Query, Row, Value } from './ports';
 import { reject, requireItem } from './http';
+import { visible } from './read';
+import type { Tier } from './ports';
 
 type Fields = Record<string, Value>;
 const columns = (row: Fields) => Object.keys(row);
@@ -69,9 +71,6 @@ export class Writer {
     if (table === 'entries') {
       if (this.scope.principal.role === 'ingest') {
         if (clean.stage === 'archived' || (existing?.stage === 'candidate' && clean.stage === 'tracked') || (existing?.stage === 'archived' && clean.stage === 'tracked')) reject(403, 'An owner must triage the entry');
-        const levels = ['public', 'signed_in', 'owner'];
-        if (existing && clean.visibility && clean.stage !== 'candidate' && existing.stage !== 'candidate' &&
-            levels.indexOf(String(clean.visibility)) < levels.indexOf(String(existing.visibility))) reject(403, 'An owner must expand visibility');
       }
       if (fingerprint && existing && clean.stage === 'candidate' && existing.stage !== 'candidate') clean = {};
       if (clean.stage === 'candidate' || (clean.stage === undefined && existing?.stage === 'candidate')) clean.visibility = 'owner';
@@ -83,6 +82,12 @@ export class Writer {
     }
     if (table === 'sources' && ['email', 'conversation'].includes(String(effective.kind))) clean.visibility = 'owner';
     if (table === 'source_series' && ['newsletter', 'mailbox'].includes(String(effective.shape))) clean.visibility = 'owner';
+    if (existing && this.scope.principal.role === 'ingest' && Object.hasOwn(existing, 'visibility')) {
+      const moved = ['entry_id', 'source_id', 'arena_id', 'series_id', 'run_id', 'parent_id', 'public_stub'].some(field => Object.hasOwn(clean, field) && clean[field] !== existing[field]);
+      const exposedSource = table === 'sources' && ['email', 'conversation'].includes(String(existing.kind)) && !['email', 'conversation'].includes(String(effective.kind));
+      const exposedSeries = table === 'source_series' && ['newsletter', 'mailbox'].includes(String(existing.shape)) && !['newsletter', 'mailbox'].includes(String(effective.shape));
+      if (moved || exposedSource || exposedSeries || (clean.visibility && !visible(existing.visibility, clean.visibility as Tier))) reject(403, 'An owner must expand visibility or change an existing relationship');
+    }
     if (table === 'sightings' && !effective.seen_at) clean.seen_at = this.now;
     if (table === 'assessments' && !effective.run_at) clean.run_at = this.now;
     if (table === 'fit_assessments' && !effective.assessed_at) clean.assessed_at = this.now;
@@ -106,7 +111,19 @@ export class Writer {
     const recordId = String(clean.id ?? clean.entry_id ?? '');
     if (existing && keys.includes('id')) {
       const fields = Object.keys(clean).filter(key => key !== 'id');
-      if (fields.length) this.add(q('UPDATE ' + table + ' SET ' + fields.map(field => field + ' = ?').join(', ') + ' WHERE id = ?', ...fields.map(field => clean[field]), recordId));
+      const compared = ['visibility', 'kind', 'shape', 'entry_id', 'source_id', 'arena_id', 'series_id', 'run_id', 'parent_id', 'public_stub'];
+      const guard = this.scope.principal.role === 'ingest' && Object.hasOwn(existing, 'visibility') && fields.some(field => compared.includes(field));
+      if (fields.length) {
+        const assignments = fields.filter(field => !guard || field !== 'visibility');
+        const checks = guard ? compared.filter(field => Object.hasOwn(existing, field)) : [];
+        const setters = assignments.map(field => field + ' = ?');
+        const values = assignments.map(field => clean[field]);
+        if (guard) {
+          setters.push('visibility = CASE WHEN ' + checks.map(field => field + ' IS ?').join(' AND ') + ' THEN ? ELSE NULL END');
+          values.push(...checks.map(field => existing[field] as Value), (Object.hasOwn(clean, 'visibility') ? clean.visibility : existing.visibility) as Value);
+        }
+        this.add(q('UPDATE ' + table + ' SET ' + setters.join(', ') + ' WHERE id = ?', ...values, recordId));
+      }
     } else this.add(upsert(table, clean, keys));
     const merged = { ...existing, ...clean };
     for (const field of ['id', 'slug', 'canonical_url', 'url', 'number']) {
@@ -148,6 +165,21 @@ export class Writer {
     }
     this.event('write_' + table, {}, { id: recordId || null, run_id: run });
     return { id: recordId, action: existing ? 'updated' : 'created' };
+  }
+
+  async touchRun(run: Value, kind: 'entry' | 'source', id: Value) {
+    const ledger = requireItem(await this.find('runs', 'id', run));
+    if (ledger.status === 'closed') reject(409, 'The run is already closed');
+    const key = kind + '_id';
+    this.add(upsert(kind === 'entry' ? 'run_entries' : 'run_sources', { run_id: run, [key]: id }, ['run_id', key]));
+  }
+
+  async route(input: Row) {
+    const result = await this.save('proposals', input);
+    const entry = requireItem(await this.find('entries', 'id', String(input.entry_id)));
+    const delivery = this.id();
+    this.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal: input }) }));
+    return { result, delivery };
   }
 
   disposition(input: Row) {

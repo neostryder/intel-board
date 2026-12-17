@@ -44,7 +44,7 @@ describe('adapter contracts', () => {
     }));
     Object.assign(f.env, {
       TRANSPORT: 'fixture', HUMAN_CHECK: 'turnstile', TURNSTILE_SECRET: 'local-fixture-key',
-      SCANNER_URL: 'https://example.com/scan', EMBEDDER_URL: 'https://example.com/embed',
+      SCANNER: 'http', SCANNER_PREAPPROVAL_POLICY: 'non-model', SCANNER_URL: 'https://example.com/scan', EMBEDDER_URL: 'https://example.com/embed',
       NOTIFY_WEBHOOK_URL: 'https://example.com/notify', NOTIFY_WEBHOOK_SECRET: 'local-fixture-signing-key',
       EXPORTER: 'webhook', EXPORT_WEBHOOK_URL: 'https://example.com/export',
     });

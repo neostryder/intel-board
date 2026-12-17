@@ -28,7 +28,7 @@ The owner namespace edits entries, facts, arenas, sources, sightings, and privat
 
 ## Service paths
 
-The `ingest` role can write records under `/svc`. The `reader` role can read scoped changes. The `exporter` role can pull a public or owner export. Send a stable `Idempotency-Key` per logical write and use a new key if the body changes. A repeat returns the original result, and an unrelated reuse returns 409. Entries upsert by slug, canonical URL, or a previously seen fingerprint. Sources upsert by canonical URL. Response records identify whether the operation created or updated an item.
+The `ingest` role can write records under `/svc`. The `reader` role can read scoped changes. The `exporter` role can pull a public or owner export. Every service write requires a stable `Idempotency-Key` of up to 128 printable ASCII characters without spaces. The database retains each successful key and result under the service identity. A repeat with the original method, path, and JSON body serialization returns the original result. Changing one of those inputs under the same key returns 409. Entries upsert by slug, canonical URL, or a previously seen fingerprint. Sources upsert by canonical URL. Response records identify whether the operation created or updated an item.
 
 | Path | Operation |
 | --- | --- |
@@ -41,6 +41,7 @@ The `ingest` role can write records under `/svc`. The `reader` role can read sco
 | `PATCH /svc/rechecks/{id}` | Set or clear a recheck date. |
 | `GET /svc/pending-submissions`, `POST /svc/assessed/{id}` | Read owner-approved submissions and link them to assessed entries. The optional `run_id` records the assessment in the run ledger. |
 | `GET /svc/carryover`, `/svc/seen`, `/svc/supersession-candidates`, `/svc/dispositions` | Read undecided work, passed triggers, fingerprint matches, replacement suggestions, and choice history. |
+| `POST /svc/dispositions` | Append a decision with `entry_id` and an optional `disposition` of `picked`, `deferred`, `watching`, or `done`. The default is `watching`. A pick can include a `proposal` with a `destination` and proposal `disposition` such as `build_feature`. The optional `run_id` records the decision and proposal in the run. The ingest role gets 403 for `declined`. |
 | `GET /svc/changes`, `/svc/export` | Read current changes or retrieve the versioned export. `tier=public` returns the publication-safe file set. |
 
 A batch can resolve missing entry and source IDs using `entry_slug` and `source_url` after processing the entry and source collections. Request field names and enums appear in OpenAPI. This is a small sample batch.
@@ -61,6 +62,6 @@ A batch can resolve missing entry and source IDs using `entry_slug` and `source_
 
 ## MCP and alternate representations
 
-`POST /mcp` accepts stateless Streamable HTTP JSON-RPC and returns JSON. Clients can call `initialize`, `ping`, `tools/list`, and `tools/call`. The read tools are `search_entries`, `get_entry`, `list_arenas`, `get_arena`, `compare`, and `recent_changes`. The ingest service can also call `upsert_entry`, `add_sighting`, `post_assessment`, `list_pending_submissions`, and `mark_submission_assessed`. Trusted browser origins are limited to the site's origin.
+`POST /mcp` accepts stateless Streamable HTTP JSON-RPC for human readers. Service clients use `POST /api/v1/svc/mcp` with their Access service credentials. Both paths support `initialize`, `ping`, `tools/list`, and `tools/call`. The read tools are `search_entries`, `get_entry`, `list_arenas`, `get_arena`, `compare`, and `recent_changes`. The ingest service can also call `upsert_entry`, `add_sighting`, `post_assessment`, `list_pending_submissions`, and `mark_submission_assessed`. Write calls require `Idempotency-Key` on the HTTP request. Trusted browser origins are limited to the site's origin.
 
 The `/e/{slug}.json` and `/e/{slug}.md` representations use caller visibility. Public previews include entry JSON-LD, `/og/{slug}.svg`, and `/sitemap.xml`. `/llms.txt` and `/llms-full.txt` are discovery guides. The human verification endpoint accepts a form with a `cf-turnstile-response` token and a same-origin `next` path.
