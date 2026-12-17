@@ -8,11 +8,10 @@ export function reject(status: number, message: string): never { throw new HttpE
 export function errorResponse(error: unknown) {
   return error instanceof HttpError ? problem(error.status, error.message) : problem(500, 'The request could not be completed');
 }
-export async function body(request: Request, limit = 256_000): Promise<Row> {
-  if (!request.headers.get('Content-Type')?.split(';')[0].trim().match(/^application\/json$/i)) reject(415, 'JSON is required');
+export async function requestText(request: Request, limit: number) {
   if (Number(request.headers.get('Content-Length')) > limit) reject(413, 'Request body too large');
   const stream = request.body?.getReader();
-  if (!stream) reject(400, 'A JSON object is required');
+  if (!stream) return '';
   const decoder = new TextDecoder();
   let size = 0;
   let text = '';
@@ -26,8 +25,14 @@ export async function body(request: Request, limit = 256_000): Promise<Row> {
     }
     text += decoder.decode(value, { stream: true });
   }
+  return text + decoder.decode();
+}
+
+export async function body(request: Request, limit = 256_000): Promise<Row> {
+  if (!request.headers.get('Content-Type')?.split(';')[0].trim().match(/^application\/json$/i)) reject(415, 'JSON is required');
+  const text = await requestText(request, limit);
   try {
-    const parsed = JSON.parse(text + decoder.decode()) as unknown;
+    const parsed = JSON.parse(text) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Row;
   } catch { reject(400, 'Invalid JSON'); }
   return reject(400, 'A JSON object is required');

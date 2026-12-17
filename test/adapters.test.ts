@@ -1,0 +1,82 @@
+import { readFileSync } from 'node:fs';
+import { Miniflare } from 'miniflare';
+import { describe, expect, it } from 'vitest';
+import { adapters, ports } from '../src/adapters';
+import { base64url, d1Storage, fixedClock, hmac, q, systemClock } from '../src/ports';
+import type { D1 } from '../src/ports';
+import { fixture } from './fixture';
+
+describe('adapter contracts', () => {
+  it('runs transactions against real local D1 with foreign keys', async () => {
+    const instance = new Miniflare({
+      workers: [{
+        config: { name: 'fixture', compatibilityDate: '2026-12-17', env: { DB: { type: 'd1', id: 'fixture' } } },
+        legacy: { serviceWorkerScript: 'addEventListener("fetch", event => event.respondWith(new Response("ready")));' },
+        dev: { unsafeRegisterWorker: false },
+      }],
+    });
+    try {
+      const db = await instance.getD1Database('DB');
+      for (const name of ['0001_board.sql', '0002_workflow.sql', '0003_record_guards.sql']) {
+        const sql = readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8');
+        const statements = sql.match(/\s*(?:CREATE TRIGGER [\s\S]*?\nEND;|[^;]+;)/g) ?? [];
+        for (const statement of statements) await db.prepare(statement.trim()).run();
+      }
+      const storage = d1Storage(db as unknown as D1);
+      await storage.batch([q('INSERT INTO kv (key,value) VALUES (?,?)', 'check', 'sample')]);
+      expect(await storage.all(q('SELECT value FROM kv WHERE key = ?', 'check'))).toEqual([{ value: 'sample' }]);
+      await expect(storage.batch([q('INSERT INTO kv (key,value) VALUES (?,?)', 'rollback', 'sample'), q('INSERT INTO entry_tags (entry_id,tag) VALUES (?,?)', 'missing', 'test')])).rejects.toThrow();
+      expect(await storage.all(q('SELECT * FROM kv WHERE key = ?', 'rollback'))).toEqual([]);
+    } finally { await instance.dispose(); }
+  });
+
+  it('supports HTTP and local adapters with bounded, validated payloads', async () => {
+    const f = fixture();
+    const calls: { url: string; init?: RequestInit }[] = [];
+    ports.transport.register('fixture', () => ({
+      async fetch(url, init) {
+        calls.push({ url, init });
+        if (url.endsWith('/scan')) return Response.json({ verdict: 'clear', score: .9 });
+        if (url.endsWith('/embed')) return Response.json({ vector: [1, 0, .2] });
+        if (url.endsWith('/siteverify')) return Response.json({ success: true, hostname: 'localhost' });
+        return Response.json({ ok: true });
+      },
+    }));
+    Object.assign(f.env, {
+      TRANSPORT: 'fixture', HUMAN_CHECK: 'turnstile', TURNSTILE_SECRET: 'local-fixture-key',
+      SCANNER_URL: 'https://example.com/scan', EMBEDDER_URL: 'https://example.com/embed',
+      NOTIFY_WEBHOOK_URL: 'https://example.com/notify', NOTIFY_WEBHOOK_SECRET: 'local-fixture-signing-key',
+      EXPORTER: 'webhook', EXPORT_WEBHOOK_URL: 'https://example.com/export',
+    });
+    const port = adapters(f.env);
+    expect(await port.human.verify('sample', 'localhost')).toBe(true);
+    expect(await port.scanner.scan('sample')).toEqual({ verdict: 'flagged', score: .9 });
+    expect(await port.embedder.embed('sample')).toEqual([1, 0, .2]);
+    const payload = { kind: 'sample' };
+    await port.notifier.notify(payload);
+    await port.exporter.deliver(payload);
+    expect(calls.map(call => new URL(call.url).pathname)).toEqual(['/turnstile/v0/siteverify', '/scan', '/embed', '/notify', '/export']);
+    expect(new Headers(calls[3].init?.headers).get('X-Intel-Signature')).toBe(await hmac('local-fixture-signing-key', JSON.stringify(payload)));
+    expect(calls[3].init?.redirect).toBe('error');
+    expect(await port.rate.consume('sample', 1000, 1)).toBe(true);
+    expect(await port.rate.consume('sample', 1000, 1)).toBe(false);
+  });
+
+  it('provides local default adapters and stable clock fixtures', async () => {
+    const f = fixture();
+    const port = adapters(f.env);
+    expect(await port.human.verify('', '')).toBe(true);
+    expect(await port.embedder.embed('sample')).toBeNull();
+    expect(await port.scanner.scan('sample')).toEqual({ verdict: 'clear', score: 0 });
+    expect(await port.notifier.notify({})).toBeUndefined();
+    expect(await port.exporter.deliver({})).toBeUndefined();
+    const tasks: Promise<unknown>[] = [];
+    ports.schedule.select('worker', { waitUntil: task => tasks.push(task) }).enqueue(Promise.resolve('scheduled'));
+    expect(await Promise.all(tasks)).toEqual(['scheduled']);
+    expect(await port.identity.authenticate(new Request('http://localhost', { headers: { 'X-Intel-Dev-Service': 'seed' } }))).toMatchObject({ role: 'ingest' });
+    const fixed = fixedClock(new Date('2026-01-01'));
+    expect(fixed.id() < fixed.id()).toBe(true);
+    expect(systemClock.id()).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+    expect(base64url(new Uint8Array([255, 239]))).toBe('_-8');
+  });
+});

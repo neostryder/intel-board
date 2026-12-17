@@ -16,6 +16,7 @@ export async function exportBoard(storage: Storage, tier: 'public' | 'owner'): P
   for (const [key, rows] of Object.entries(board)) {
     result[key] = [...rows].sort((a, b) => String((a as Row).id ?? JSON.stringify(a)).localeCompare(String((b as Row).id ?? JSON.stringify(b))));
   }
+  if (tier === 'public') result.reports = await reader.reports();
   if (tier === 'owner') result.workflow = Object.fromEntries(await Promise.all(workflowTables.map(async table => [table, await reader.workflow(table)])));
   return ordered(result) as Row;
 }

@@ -85,12 +85,15 @@ export async function accountRoute(scope: RequestScope, reader: Reader, resource
     const duplicate = recent.find(row => canonical && canonical === row.canonical_url) ?? recent.find(row => terms.size >= 4 && similarity(terms, words(row.note)) >= 0.8);
     const id = writer.id();
     const state = scan.verdict === 'flagged' || scan.score >= 0.6 ? 'flagged' : 'awaiting_approval';
-    const [written] = await ports.storage.all(q(`INSERT INTO submissions (id,user_id,url,canonical_url,note,state,scan_verdict,scan_score,duplicate_of,created_at)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM submissions WHERE user_id = ? AND created_at >= ?) < ? RETURNING id`,
+    writer.add(q(`INSERT INTO submissions (id,user_id,url,canonical_url,note,state,scan_verdict,scan_score,duplicate_of,created_at)
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM submissions WHERE user_id = ? AND created_at >= ?) < ?`,
       id, user, rawURL, canonical, note, state, scan.verdict, scan.score, typeof duplicate?.id === 'string' ? duplicate.id : null, writer.now, user, start, cap));
-    if (!written) reject(429, 'Daily submission cap reached');
-    writer.event('submission_created', { user_id: user, visibility: 'signed_in' });
-    return writer.commit({ id, state }, data);
+    writer.add(q(`INSERT INTO events (id, kind, occurred_at, actor, user_id, visibility)
+      SELECT ?, 'submission_created', ?, ?, ?, 'signed_in' WHERE EXISTS (SELECT 1 FROM submissions WHERE id = ?)`,
+      writer.id(), writer.now, principal.actor ?? null, user, id));
+    await writer.commit({ id, state }, data);
+    if (!await writer.find('submissions', 'id', id)) reject(429, 'Daily submission cap reached');
+    return { id, state };
   }
   if (resource === 'presets' && ['POST', 'DELETE'].includes(request.method)) {
     if (request.method === 'DELETE' && key) writer.add(q('DELETE FROM saved_presets WHERE id = ? AND user_id = ?', key, user));

@@ -53,9 +53,9 @@ runtime.credential.set('keychain', async settings => {
   const launch = select('process', settings.process);
   if (process.platform === 'darwin') return launch('security', ['find-generic-password', '-s', service, '-a', account, '-w']);
   if (process.platform === 'linux') return launch('secret-tool', ['lookup', 'service', service, 'account', account]);
-  const script = 'param($target) $vault = New-Object Windows.Security.Credentials.PasswordVault; $entry = $vault.Retrieve($target, $env:INTEL_KEYCHAIN_ACCOUNT); $entry.RetrievePassword(); $entry.Password';
   if (!/^[a-zA-Z0-9._-]+$/.test(service) || !/^[a-zA-Z0-9._-]+$/.test(account)) throw new Error('Invalid keychain label');
-  return launch('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script.replace('$env:INTEL_KEYCHAIN_ACCOUNT', "'" + account + "'"), service]);
+  const script = "$type = [Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $vault = $type::new(); $entry = $vault.Retrieve('" + service + "', '" + account + "'); $entry.RetrievePassword(); $entry.Password";
+  return launch('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script]);
 });
 runtime.credential.set('environment', async settings => process.env.INTEL_ACCESS_TOKEN || (settings.keychain === 'true' ? select('credential', 'keychain')(settings) : ''));
 runtime.notifier.set('none', async () => {});

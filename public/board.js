@@ -29,6 +29,10 @@ function selection(item) {
 
 class IntelRadar extends HTMLElement {
   connectedCallback() {
+    queueMicrotask(() => { if (this.isConnected) this.connect(); });
+  }
+
+  connect() {
     const { entries } = stringJSON(this.querySelector('script')?.textContent, { entries: [] });
     const points = entries.map(item => {
       const { x, y, ring } = position(item);
@@ -91,6 +95,10 @@ function results(data, query) {
 
 class IntelResults extends HTMLElement {
   connectedCallback() {
+    queueMicrotask(() => { if (this.isConnected) this.connect(); });
+  }
+
+  connect() {
     const form = this.querySelector('form');
     let timer;
     const change = () => {
@@ -148,13 +156,16 @@ register('', async ({ url, signal }) => {
   const [radar, entries, changes, saved, needs] = await Promise.all([
     api('radar?' + query, { signal }), api('entries?' + query, { signal }), api('changes?' + changeQuery, { signal }),
     role.tier === 'public' ? presets() : api('me/presets', { signal }).then(result => result.items.map(row => ({ name: row.name, query: stringJSON(row.query_json, {}) }))),
-    role.tier === 'owner' ? api('owner/needs?limit=4', { signal }).then(result => result.items.filter(row => row.status === 'open')) : [],
+    role.tier === 'owner' ? Promise.all(['owner/needs?limit=20', 'owner/entry_needs?limit=40', 'entries?limit=100'].map(path => api(path, { signal }))).then(([needs, links, entries]) =>
+      needs.items.filter(row => row.status === 'open').flatMap(need => links.items.filter(link => link.need_id === need.id)
+        .map(link => entries.items.find(entry => entry.id === link.entry_id))).filter(Boolean).slice(0, 6)) : [],
   ]);
   const grouped = Object.groupBy(changes.items, event => event.kind);
-  const ribbon = Object.keys(grouped).length ? join(Object.entries(grouped).filter(([kind]) => !kind.startsWith('write_')).map(([kind, items]) => chip(items.length + ' ' + kind.replaceAll('_', ' '), '/changes'))) : '<span class="muted">You are up to date.</span>';
+  const labels = { entry_created: 'new entries', ring_changed: 'ring moves', rank_changed: 'rank changes', status_changed: 'status changes', superseded: 'supersessions', recheck_due: 'due for recheck', new_sighting: 'new sightings' };
+  const ribbon = Object.keys(grouped).length ? join(Object.entries(grouped).filter(([kind]) => Object.hasOwn(labels, kind)).map(([kind, items]) => chip(items.length + ' ' + labels[kind], '/changes')))  : '<span class="muted">You are up to date.</span>';
   const built = [{ name: 'Trial or better', query: { ring: 'adopt,trial' } }, { name: 'Fits 16 GB', query: { memory_max: '16' } }, { name: 'Due for recheck', query: { due: 'true' } }];
   const kinds = [['', 'All entries'], ...groups.map(group => [group, group])];
-  return `<div class="stack"><section class="ribbon" aria-label="Changes since your last visit"><strong>Since your last visit</strong><div class="chips">${ribbon || '<span class="muted">You are up to date.</span>'}</div><a href="/changes">View changes</a></section>${needs.length ? `<section class="ribbon" aria-label="For our products"><strong>For our products</strong><div class="chips">${join(needs.map(row => chip(row.title, '/needs')))}</div><a href="/needs">Open needs</a></section>` : ''}<section class="panel board-radar">${heading('Technology radar', 'Explore the technologies and ideas on the board.')}<nav class="chips radar-filters" aria-label="Radar quadrants">${join(kinds.map(([key, label]) => `<a class="chip" ${(query.get('quadrant') || '') === key ? 'aria-current="true"' : ''} href="${h(filterHref(query, 'quadrant', key))}">${label}${key ? ' <small>' + radar.quadrants[key] + '</small>' : ''}</a>`))}</nav><intel-radar>${scriptData('', radar)}</intel-radar></section><section class="panel"><h2>Entries</h2><intel-results><div class="toolbar"><div class="chips">${chip('All entries', '/')} ${join([...built, ...saved].map(item => chip(item.name, '/?' + paramsFor(item.query))))}</div><button type="button" data-density aria-pressed="${settings.density === 'compact'}">Compact rows</button></div><form class="result-filters form-grid"><label>Search entries<input type="search" name="q" value="${h(query.get('q'))}" placeholder="Names, facts, tags, and sources"></label><label>Include terms<input name="include_terms" value="${h(query.get('include_terms'))}" placeholder="Comma-separated terms"></label><label>Exclude terms<input name="exclude_terms" value="${h(query.get('exclude_terms'))}" placeholder="Comma-separated terms"></label><button type="submit">Apply filters</button></form><div class="toolbar"><details><summary>Choose columns</summary><div class="form-grid">${join(Object.entries(columnNames).map(([key, label]) => `<label><span><input type="checkbox" data-column="${key}"${settings.columns.includes(key) ? ' checked' : ''}> ${label}</span></label>`))}</div></details><details><summary>Save this preset</summary><form data-save-preset><label>Name <input name="name" maxlength="80" required></label> <button type="submit">Save</button><p role="status" data-preset-status></p></form></details></div><p class="label muted" role="status">${entries.total} entries</p><div data-result-table>${results(entries, query)}</div>${scriptData('data-results-state', entries)}</intel-results></section></div>`;
+  return `<div class="stack"><section class="ribbon" aria-label="Changes since your last visit"><strong>Since your last visit</strong><div class="chips">${ribbon || '<span class="muted">You are up to date.</span>'}</div><a href="/changes">View changes</a></section>${needs.length ? `<section class="ribbon" aria-label="For our products"><strong>For our products</strong><div class="chips">${join(needs.map(row => chip(row.name, '/e/' + slug(row.slug))))}</div><a href="/needs">Open needs</a></section>` : ''}<section class="panel board-radar">${heading('Technology radar', 'Explore the technologies and ideas on the board.')}<nav class="chips radar-filters" aria-label="Radar quadrants">${join(kinds.map(([key, label]) => `<a class="chip" ${(query.get('quadrant') || '') === key ? 'aria-current="true"' : ''} href="${h(filterHref(query, 'quadrant', key))}">${label}${key ? ' <small>' + radar.quadrants[key] + '</small>' : ''}</a>`))}</nav><intel-radar>${scriptData('', radar)}</intel-radar></section><section class="panel"><h2>Entries</h2><intel-results><div class="toolbar"><div class="chips">${chip('All entries', '/')} ${join([...built, ...saved].map(item => chip(item.name, '/?' + paramsFor(item.query))))}</div><button type="button" data-density aria-pressed="${settings.density === 'compact'}">Compact rows</button></div><form class="result-filters form-grid"><label>Search entries<input type="search" name="q" value="${h(query.get('q'))}" placeholder="Names, facts, tags, and sources"></label><label>Include terms<input name="include_terms" value="${h(query.get('include_terms'))}" placeholder="Comma-separated terms"></label><label>Exclude terms<input name="exclude_terms" value="${h(query.get('exclude_terms'))}" placeholder="Comma-separated terms"></label><button type="submit">Apply filters</button></form><div class="toolbar"><details><summary>Choose columns</summary><div class="form-grid">${join(Object.entries(columnNames).map(([key, label]) => `<label><span><input type="checkbox" data-column="${key}"${settings.columns.includes(key) ? ' checked' : ''}> ${label}</span></label>`))}</div></details><details><summary>Save this preset</summary><form data-save-preset><label>Name <input name="name" maxlength="80" required></label> <button type="submit">Save</button><p role="status" data-preset-status></p></form></details></div><p class="label muted" role="status">${entries.total} entries</p><div data-result-table>${results(entries, query)}</div>${scriptData('data-results-state', entries)}</intel-results></section></div>`;
 });
 
 register('changes', async ({ url, signal }) => {

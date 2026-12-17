@@ -61,6 +61,10 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
   const { url, ports, principal } = scope;
   const [resource, key] = path;
   if (resource === 'vocab' && !key) return { ...vocab, quadrants: Object.fromEntries(vocab.kind.map(kind => [kind, quadrant(scope, kind)])) };
+  if (resource === 'reports') {
+    const reports = await reader.reports();
+    return key ? find(reports, key) : page(reports, url);
+  }
   const board = await reader.board();
   switch (resource) {
     case 'entries': {
@@ -102,6 +106,10 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       const query = words(text);
       const vector = text ? await ports.embedder.embed(text) : null;
       const entries = filterEntries(scope, board.entries, Boolean(vector));
+      const tokens = [...query].slice(0, 12);
+      const indexed = tokens.length ? await ports.storage.all(q('SELECT entry_id FROM entry_fts WHERE entry_fts MATCH ? ORDER BY rank LIMIT 100',
+        tokens.map(token => '"' + token + '"').join(' AND '))) : [];
+      const indexedIds = new Set(indexed.map(row => row.entry_id));
       const vectors = vector ? await ports.storage.all(q('SELECT entry_id, vector FROM embeddings WHERE model = ?', setting(ports.env, 'EMBEDDER_MODEL', 'default'))) : [];
       const byId = new Map(vectors.map(row => [row.entry_id, row.vector]));
       const ranked = entries.map(entry => {
@@ -109,7 +117,7 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
         // The index contains public text. Private search uses the caller's lexical view.
         const score = vector && saved && entry.visibility === 'public' ? cosine(vector, JSON.parse(new TextDecoder().decode(saved as ArrayBuffer)) as number[]) : 0;
         const lexical = text && text.toLowerCase().split(/\s+/).every(word => searchable(entry).includes(word)) ? 1 : 0;
-        return { entry, score: Math.max(score, lexical) + similarity(query, words(entry.name)) };
+        return { entry, score: Math.max(score, lexical) + similarity(query, words(entry.name)) + (lexical && indexedIds.has(entry.id) ? .1 : 0) };
       }).filter(row => !text || row.score > 0.25).sort((a, b) => b.score - a.score).map(row => row.entry);
       const match = (row: Row) => !text || text.toLowerCase().split(/\s+/).every(word => textFor(row).toLowerCase().includes(word));
       return { ...page(ranked, url), arenas: board.arenas.filter(match).slice(0, 10), sources: board.sources.filter(match).slice(0, 10), mode: vector ? 'hybrid' : 'lexical' };

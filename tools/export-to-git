@@ -13,10 +13,13 @@ try {
   const root = resolve(settings.target);
   const git = args => select('process', settings.process)('git', args, root);
   if (await git(['status', '--porcelain'])) throw new Error('The export repository must have a clean working tree');
-  const previous = await readFile(join(root, 'index.json'), 'utf8').then(JSON.parse).catch(error => {
+  const readJSON = async (name, fallback) => readFile(join(root, name), 'utf8').then(JSON.parse).catch(error => {
     if (error.code !== 'ENOENT') throw error;
-    return [];
+    return fallback;
   });
+  const earlier = await readJSON('export.json', null);
+  if (earlier && earlier.tier !== data.tier) throw new Error('Each export tier requires a separate repository');
+  const previous = await readJSON('index.json', []);
   const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
   const folder = join(root, 'entries');
   await mkdir(folder, { recursive: true });
@@ -32,11 +35,15 @@ try {
   });
   for (const entry of data.entries) await save(join(folder, entry.slug + '.json'), entry);
   for (const row of previous) {
-    if (slugPattern.test(row.slug) && !index.some(item => item.slug === row.slug)) await unlink(join(folder, row.slug + '.json'));
+    if (slugPattern.test(row.slug) && !index.some(item => item.slug === row.slug)) {
+      await unlink(join(folder, row.slug + '.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    }
   }
   await save(join(root, 'index.json'), index);
   await save(join(root, 'export.json'), data);
-  await git(['add', '-A', '--', 'entries', 'index.json', 'export.json']);
+  const paths = ['index.json', 'export.json'];
+  if (index.length || previous.length && await git(['ls-files', '--', 'entries'])) paths.push('entries');
+  await git(['add', '-A', '--', ...paths]);
   if (await git(['diff', '--cached', '--name-only'])) {
     await git(['-c', 'user.name=' + settings['git-name'], '-c', 'user.email=' + settings['git-email'], 'commit', '-m', 'Update Intel export']);
     process.stdout.write('The export changed and was committed.\n');

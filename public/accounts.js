@@ -124,6 +124,11 @@ register('submit', async ({ signal }) => {
   ) + panel('Your submissions', list(own.items, row => chip(title(row.state)) + '<p>' + h(row.url || row.note) + '</p>' + (row.decline_reason ? '<p>' + h(row.decline_reason) + '</p>' : ''))) + (queue ? panel('Review queue', list(queueRows, row => '<details><summary>' + h(row.url || row.note || row.id) + ' ' + chip(title(row.state)) + '</summary><p>' + h(row.note) + '</p><p>Scanner score: ' + h(row.scan_score) + '</p>' + mutation('owner/submissions/' + row.id, 'PATCH', select('state', 'Decision', ['approved', 'declined']) + '<label class="field">Public decline reason<input name="decline_reason"></label><label class="field">Duplicate submission ID<input name="duplicate_of" value="' + h(row.duplicate_of) + '"></label>', 'Save decision') + '</details>')) : '') + '</div>';
 });
 
+register('report', async ({ parts, signal }) => {
+  const report = await api('reports/' + slug(parts[0]), { signal });
+  return heading(title(report.kind)) + '<article class="panel text-block">' + markdown(report.body) + '</article>';
+});
+
 const ownerNav = '<nav aria-label="Owner workflow" class="chips">' + join([['runs', 'Runs'], ['watchlist', 'Watch list'], ['decisions', 'Awaiting decision'], ['candidates', 'Candidates'], ['fit', 'Fit board'], ['needs', 'Needs']].map(([path, text]) => chip(text, '/' + path))) + '</nav>';
 const ownerPage = (title, text, content) => '<div class="stack">' + heading(title, text) + ownerNav + content + '</div>';
 register('runs', async ({ parts, signal }) => {
@@ -132,7 +137,7 @@ register('runs', async ({ parts, signal }) => {
     const run = await ownerGet('runs/' + slug(parts[0]), signal);
     return ownerPage('Run ' + run.number, run.summary, panel('Ledger', '<p>' + h(date(run.started_at)) + ' ' + chip(title(run.kind)) + ' ' + chip(title(run.status)) + '</p><div class="text-block">' + markdown(run.notes) + '</div>') +
       '<div class="columns">' + panel('Entries', list(run.entries, row => entryLink(row.entry) + ' <small>' + h(row.locator) + '</small>')) + panel('Sources', list(run.sources, row => sourceLink(row.source) + ' <small>' + h(row.locator) + '</small>')) +
-      panel('Proposals', list(run.proposals, row => h(row.destination) + ' - ' + h(title(row.disposition)))) + '</div>' + panel('Run attachments', list(run.reports, report => '<details><summary>' + h(title(report.kind)) + '</summary><div class="text-block">' + markdown(report.body) + '</div></details>')));
+      panel('Proposals', list(run.proposals, row => h(row.destination) + ' - ' + h(title(row.disposition)))) + '</div>' + panel('Run attachments', list(run.reports, report => '<details><summary>' + h(title(report.kind)) + '</summary>' + (report.visibility !== 'owner' ? '<a href="/report/' + slug(report.id) + '">Shareable report</a>' : '') + '<div class="text-block">' + markdown(report.body) + '</div></details>')));
   }
   const [result, entries, sources, proposals] = await Promise.all(['runs', 'run_entries', 'run_sources', 'proposals'].map(key => ownerGet(key, signal)));
   return ownerPage('Runs', 'Intake sessions, sweeps, and follow-up work.', panel('Run ledger', table(['Run', 'Started', 'Sources', 'Proposals routed', 'Status', 'Notes'], result.items.map(run => {
@@ -178,7 +183,7 @@ register('needs', async ({ signal }) => {
   if (access(true)) return restricted(true);
   const [needs, links, entries] = await Promise.all([ownerGet('needs', signal), ownerGet('entry_needs', signal), api('entries?limit=100', { signal })]);
   return ownerPage('Needs', 'Open problems and findings that could address them.', '<div class="columns">' + join(needs.items.map(row =>
-    panel(row.title, '<div class="chips">' + chip(row.destination) + chip(title(row.status)) + '</div><p>' + h(row.kind_of_find) + '</p>' +
+    panel(row.title, '<div class="chips">' + chip(row.destination) + chip(title(row.status)) + '</div><p>' + h(row.kind_of_find) + '</p><p class="label muted">Record ID ' + h(row.id) + '</p>' +
       list(entries.items.filter(entry => links.items.some(link => link.entry_id === entry.id && link.need_id === row.id)), entryLink)),
   )) + panel('Add a need', mutation('owner/needs', 'POST', '<label class="field">Destination<input name="destination" required></label><label class="field">Title<input name="title" required></label><label class="field">Kind of find<input name="kind_of_find"></label>', 'Add need')) + '</div>');
 });

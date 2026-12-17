@@ -45,6 +45,20 @@
     "contradictions": {
       "$ref": "#/$defs/contradictions"
     },
+    "reports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "body", "visibility"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "body": { "type": "string" },
+          "visibility": { "const": "public" }
+        }
+      }
+    },
     "workflow": {
       "type": "object",
       "additionalProperties": false,
@@ -164,13 +178,14 @@
         }
       },
       "then": {
-        "not": {
-          "required": [
-            "workflow"
-          ]
+        "properties": {
+          "workflow": false
         }
       },
       "else": {
+        "properties": {
+          "workflow": true
+        },
         "required": [
           "workflow"
         ]
@@ -487,7 +502,8 @@
             ]
           },
           "run_at": {
-            "type": "string"
+            "type": "string",
+            "format": "date-time"
           },
           "scores": {
             "$ref": "#/$defs/scores"

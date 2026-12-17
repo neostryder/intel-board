@@ -1,6 +1,6 @@
 import { accessIdentity, devIdentity, noHumanCheck, turnstile } from './auth';
 import { d1Storage, fixedClock, hmac, q, registry, setting, systemClock } from './ports';
-import type { Clock, Embedder, Env, Exporter, HumanCheck, Identity, Notifier, RateLimit, Row, Scanner, Storage, Transport } from './ports';
+import type { Clock, Embedder, Env, Exporter, HumanCheck, Identity, Notifier, RateLimit, Row, Scanner, Schedule, ScheduledContext, Storage, Transport } from './ports';
 
 type Context = { env: Env; clock: Clock; storage: Storage; transport: Transport };
 export const ports = {
@@ -14,6 +14,7 @@ export const ports = {
   notifier: registry<Notifier, Context>(),
   exporter: registry<Exporter, Context>(),
   rate: registry<RateLimit, Context>(),
+  schedule: registry<Schedule, ScheduledContext>(),
 };
 
 async function post(context: Context, name: string, payload: Row, secretName = '') {
@@ -69,6 +70,7 @@ ports.notifier.register('none', () => ({ notify: async () => {} }));
 ports.notifier.register('webhook', context => ({ async notify(payload) { await post(context, 'NOTIFY_WEBHOOK_URL', payload, 'NOTIFY_WEBHOOK_SECRET'); } }));
 ports.exporter.register('pull', () => ({ deliver: async () => {} }));
 ports.exporter.register('webhook', context => ({ async deliver(payload) { await post(context, 'EXPORT_WEBHOOK_URL', payload, 'EXPORT_WEBHOOK_SECRET'); } }));
+ports.schedule.register('worker', context => ({ enqueue: task => context.waitUntil(task) }));
 ports.rate.register('d1', ({ storage, clock }) => ({
   async consume(key, window, limit) {
     const bucket = Math.floor(clock.now().valueOf() / window);

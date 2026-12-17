@@ -14,7 +14,7 @@ const publicPrincipal = { tier: 'public' as const };
 interface PageMeta { title: string; description: string; canonical: string; image?: string; schema: Row }
 interface Renderer {
   page(meta: PageMeta): string;
-  card(title: string, description: string, site: string, kind: string): string;
+  card(title: string, description: string, site: string, kind: string, tokens: string): string;
   markdown(entry: Row): string;
 }
 
@@ -42,9 +42,12 @@ renderers.register('codex', () => ({
     const image = meta.image ? '<meta property="og:image" content="' + escape(meta.image) + '"><meta name="twitter:image" content="' + escape(meta.image) + '">' : '';
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title><meta name="description" content="${description}"><link rel="canonical" href="${canonical}"><meta property="og:type" content="website"><meta property="og:title" content="${name}"><meta property="og:description" content="${description}"><meta property="og:url" content="${canonical}"><meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}"><meta name="twitter:title" content="${name}"><meta name="twitter:description" content="${description}">${image}<script type="application/ld+json">${JSON.stringify(meta.schema).replace(/</g, '\\u003c')}</script></head><body></body></html>`;
   },
-  card(title, description, site, kind) {
+  card(title, description, site, kind, tokens) {
+    const dark = tokens.match(/\[data-theme="dark"\]\s*\{([^}]+)\}/)?.[1] ?? '';
+    const colors = new Map([...dark.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map(([, key, value]) => [key, value]));
+    const font = (name: string, fallback: string) => tokens.match(new RegExp('--' + name + ':\\s*([\\w ,"_-]+);'))?.[1] ?? fallback;
     const text = (values: string[], y: number, gap: number) => values.map((line, i) => `<tspan x="86" y="${y + i * gap}">${escape(line)}</tspan>`).join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="${escape(title)}"><style>.background{fill:#150f0a}.frame{stroke:#4d3c27;fill:none}.title{fill:#f2e7d1;font:italic 600 78px Georgia,serif}.body{fill:#bdad8d;font:36px system-ui,sans-serif}.label{fill:#e0ac48;font:24px monospace}</style><rect width="1200" height="630" class="background"/><rect x="38" y="38" width="1124" height="554" class="frame"/><rect x="47" y="47" width="1106" height="536" class="frame"/><text x="86" y="124" class="label">${escape(site.toUpperCase() + ' / ' + kind.toUpperCase().replaceAll('_', ' '))}</text><text class="title">${text(lines(title, 26, 2), 246, 87)}</text><text class="body">${text(lines(description, 49, 3), 420, 47)}</text></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="${escape(title)}"><style>.background{fill:${colors.get('bg') ?? 'Canvas'}}.frame{stroke:${colors.get('line') ?? 'CanvasText'};fill:none}.title{fill:${colors.get('fg') ?? 'CanvasText'};font:italic 600 78px ${font('serif', 'serif')}}.body{fill:${colors.get('muted') ?? 'CanvasText'};font:36px ${font('body', 'sans-serif')}}.label{fill:${colors.get('accent') ?? 'CanvasText'};font:24px ${font('mono', 'monospace')}}</style><rect width="1200" height="630" class="background"/><rect x="38" y="38" width="1124" height="554" class="frame"/><rect x="47" y="47" width="1106" height="536" class="frame"/><text x="86" y="124" class="label">${escape(site.toUpperCase() + ' / ' + kind.toUpperCase().replaceAll('_', ' '))}</text><text class="title">${text(lines(title, 26, 2), 246, 87)}</text><text class="body">${text(lines(description, 49, 3), 420, 47)}</text></svg>`;
   },
   markdown(entry) {
     const facts = (entry.facts as Row[]).map(fact => '- ' + fact.key + ': ' + fact.value + ' (' + fact.verification + ')').join('\n');
@@ -71,7 +74,9 @@ export async function discovery(scope: RequestScope, reader: Reader) {
   const og = pathname.match(/^\/og\/([a-z0-9-]+)\.svg$/);
   if (og) {
     const row = requireItem((await publicReader.board()).entries.find(row => row.slug === og[1]));
-    return send(renderer.card(String(row.name), String(row.summary), site, String(row.kind)), 'image/svg+xml; charset=utf-8');
+    const asset = await ports.env.ASSETS?.fetch(new Request(new URL('/tokens.css', url)));
+    const tokens = asset?.ok && asset.headers.get('Content-Type')?.includes('text/css') ? await asset.text() : '';
+    return send(renderer.card(String(row.name), String(row.summary), site, String(row.kind), tokens), 'image/svg+xml; charset=utf-8');
   }
   const alternate = pathname.match(/^\/e\/([a-z0-9-]+)\.(json|md)$/);
   if (alternate) {

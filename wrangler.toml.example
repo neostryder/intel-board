@@ -23,6 +23,7 @@ OWNER_EMAILS = "owner@example.com"
 SERVICE_TOKENS = '{"intake":"ingest","backup":"exporter","reader":"reader"}'
 HUMAN_CHECK = "turnstile"
 TURNSTILE_SITE_KEY = "<site-key>"
+BOT_UA_ALLOWLIST = "facebookexternalhit,linkedinbot,slackbot,twitterbot"
 HUMAN_TTL_HOURS = "12"
 DAILY_SUBMISSION_CAP = "5"
 

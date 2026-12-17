@@ -67,7 +67,8 @@ export class Writer {
     if (!existing) clean = validate(table, input, false, extras);
     const effective = { ...existing, ...clean };
     if (table === 'entries') {
-      if (effective.stage === 'candidate') clean.visibility = 'owner';
+      if (fingerprint && existing && clean.stage === 'candidate' && existing.stage !== 'candidate') clean = {};
+      if (clean.stage === 'candidate' || (clean.stage === undefined && existing?.stage === 'candidate')) clean.visibility = 'owner';
       if (effective.kind === 'release' && !effective.parent_id) reject(422, 'A release requires a parent entry');
       if ([effective.active_params, effective.memory_gb].some(item => typeof item === 'number' && item < 0)) reject(422, 'Size must be nonnegative');
       clean.updated_at = this.now;
@@ -75,6 +76,7 @@ export class Writer {
       if (!existing && !clean.first_seen) clean.first_seen = this.now;
     }
     if (table === 'sources' && ['email', 'conversation'].includes(String(effective.kind))) clean.visibility = 'owner';
+    if (table === 'source_series' && ['newsletter', 'mailbox'].includes(String(effective.shape))) clean.visibility = 'owner';
     if (table === 'sightings' && !effective.seen_at) clean.seen_at = this.now;
     if (table === 'assessments' && !effective.run_at) clean.run_at = this.now;
     if (table === 'fit_assessments' && !effective.assessed_at) clean.assessed_at = this.now;
@@ -96,7 +98,10 @@ export class Writer {
     }
     if (keys.includes('id')) clean.id = String(existing?.id ?? this.id());
     const recordId = String(clean.id ?? clean.entry_id ?? '');
-    this.add(upsert(table, clean, keys));
+    if (existing && keys.includes('id')) {
+      const fields = Object.keys(clean).filter(key => key !== 'id');
+      if (fields.length) this.add(q('UPDATE ' + table + ' SET ' + fields.map(field => field + ' = ?').join(', ') + ' WHERE id = ?', ...fields.map(field => clean[field]), recordId));
+    } else this.add(upsert(table, clean, keys));
     const merged = { ...existing, ...clean };
     for (const field of ['id', 'slug', 'canonical_url', 'url', 'number']) {
       if (merged[field]) this.found.set(table + ':' + field + ':' + merged[field], merged);
@@ -104,11 +109,15 @@ export class Writer {
     if (table === 'entries') {
       this.add(q('DELETE FROM embeddings WHERE entry_id = ?', recordId));
       this.add(q('DELETE FROM entry_signals WHERE entry_id = ?', recordId));
-      if (tags) {
+      if (tags && !(fingerprint && existing && input.stage === 'candidate' && existing.stage !== 'candidate')) {
         this.add(q('DELETE FROM entry_tags WHERE entry_id = ?', recordId));
         for (const tag of new Set(tags)) this.add(insert('entry_tags', { entry_id: recordId, tag }));
       }
-      if (fingerprint) this.add(insert('seen', { fingerprint, entry_id: recordId, first_seen: this.now }, 'ON CONFLICT(fingerprint) DO NOTHING'));
+      if (fingerprint) {
+        this.found.set('seen:fingerprint:' + fingerprint, { fingerprint, entry_id: recordId });
+        this.add(insert('seen', { fingerprint, entry_id: recordId, first_seen: this.now },
+          'ON CONFLICT(fingerprint) DO UPDATE SET entry_id = CASE WHEN seen.entry_id = excluded.entry_id THEN seen.entry_id ELSE NULL END'));
+      }
       const tier = String(merged.stage === 'tracked' || merged.stage === undefined ? merged.visibility ?? 'owner' : 'owner');
       for (const [field, kind] of [['ring', 'ring_changed'], ['house_status', 'status_changed'], ['version', 'version_changed']]) {
         if (existing && clean[field] !== undefined && clean[field] !== existing[field]) this.event(kind, { entry_id: recordId, visibility: tier });
@@ -120,6 +129,8 @@ export class Writer {
     }
     if (table === 'sightings') this.event('new_sighting', { entry_id: clean.entry_id, source_id: clean.source_id, visibility: clean.visibility ?? 'owner' });
     if (run) {
+      const ledger = requireItem(await this.find('runs', 'id', run));
+      if (ledger.status === 'closed') reject(409, 'The run is already closed');
       if (table === 'entries' || table === 'sources') {
         const source = table === 'sources';
         const key = source ? 'source_id' : 'entry_id';
@@ -127,8 +138,6 @@ export class Writer {
       } else if (table === 'sightings') {
         this.add(upsert('run_entries', { run_id: run, entry_id: clean.entry_id, locator }, ['run_id', 'entry_id']));
         this.add(upsert('run_sources', { run_id: run, source_id: clean.source_id, locator }, ['run_id', 'source_id']));
-      } else {
-        await this.find('runs', 'id', run).then(requireItem);
       }
     }
     this.event('write_' + table, {}, { id: recordId || null, run_id: run });

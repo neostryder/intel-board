@@ -40,7 +40,8 @@ export class Reader {
     const rows = (items: Row[]) => items.filter(item => visible(item.visibility, tier));
     const core = rows(raw.entries).filter(row => owner || row.stage === 'tracked');
     const entries = byId(core);
-    const sourceRows = rows(raw.sources).filter(row => owner || !['email', 'conversation'].includes(String(row.kind)));
+    const privateSeries = new Set(raw.source_series.filter(row => ['newsletter', 'mailbox'].includes(String(row.shape))).map(row => row.id));
+    const sourceRows = rows(raw.sources).filter(row => owner || (!['email', 'conversation'].includes(String(row.kind)) && !privateSeries.has(row.series_id)));
     const sourceIds = byId(sourceRows);
     const series = byId(rows(raw.source_series));
     const seriesSignals = new Map(raw.series_signals.map(row => [row.series_id, row]));
@@ -78,7 +79,7 @@ export class Reader {
     const evidenceSources = by(raw.assessment_source_evidence, 'assessment_id');
     const assessments = by(rows(raw.assessments).filter(row => (owner || row.status === 'published') && arenaIds.has(row.arena_id)), 'arena_id');
     const standings = new Map<unknown, Row[]>();
-    const arenas = arenaRows.map(arena => {
+    const arenas: Row[] = arenaRows.map(arena => {
       const arenaCriteria = criteria.get(arena.id) ?? [];
       const criterionIds = byId(arenaCriteria);
       const history = (assessments.get(arena.id) ?? []).sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)) || String(b.id).localeCompare(String(a.id)))
@@ -137,6 +138,11 @@ export class Reader {
     return { entries: items, sources, sightings, arenas, events, supersessions: owner ? supersessions : supersessions.map(row => omit(row, 'reason')), contradictions };
   }
 
+  async reports() {
+    const rows = await this.storage.all(q('SELECT id, kind, body, visibility FROM run_reports ORDER BY id'));
+    return rows.filter(row => visible(row.visibility, this.principal.tier));
+  }
+
   async workflow(table: WorkflowTable) {
     if (this.principal.tier !== 'owner' || !workflowTables.includes(table)) return [];
     return this.storage.all(q('SELECT * FROM ' + table));
@@ -145,12 +151,21 @@ export class Reader {
   async personal(table: PersonalTable) {
     if (!this.principal.user || !personalTables.includes(table)) return [];
     const rows = await this.storage.all(q('SELECT * FROM ' + table + ' WHERE user_id = ?', this.principal.user));
-    if (table === 'submissions') return rows.map(row => omit(row, 'user_id', 'decided_by', 'duplicate_of'));
     const { entries } = await this.board();
     const ids = byId(entries);
+    if (table === 'submissions') return rows.map(row => ({
+      ...omit(row, 'user_id', 'decided_by', 'duplicate_of'),
+      resulting_entry_id: ids.has(row.resulting_entry_id) ? row.resulting_entry_id : null,
+    }));
     return rows.filter(row => row.entry_id === undefined || ids.has(row.entry_id)).map(row => ({
       ...omit(row, 'user_id'), ...(row.entry_id === undefined ? {} : { entry: expose(ids.get(row.entry_id)!, 'id slug name') }),
     }));
+  }
+
+  async ownerEvents() {
+    if (this.principal.tier !== 'owner' || !this.principal.user || this.principal.role) return [];
+    const rows = await this.storage.all(q('SELECT * FROM events ORDER BY occurred_at DESC, id DESC'));
+    return rows.map(row => row.user_id ? expose(row, 'id kind entry_id source_id arena_id occurred_at visibility') : omit(row, 'user_id'));
   }
 
   async submissionQueue() {

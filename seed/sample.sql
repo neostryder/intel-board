@@ -6,11 +6,11 @@ Amber Loom groups observations by source and records the date for each claim. A 
 INSERT OR IGNORE INTO entry_tags (entry_id, tag) VALUES ('00000000000000000000000001', 'research');
 INSERT OR IGNORE INTO entry_links (id, entry_id, kind, url) VALUES ('00000000000000000000000401', '00000000000000000000000001', 'docs', 'https://example.com/docs/amber-loom');
 INSERT OR IGNORE INTO events (id, entry_id, kind, occurred_at, visibility) VALUES ('00000000000000000000000201', '00000000000000000000000001', 'entry_created', '2026-12-15T12:00:00.000Z', 'public');
-INSERT OR IGNORE INTO entries (id, slug, name, kind, summary, body_md, vendor, hosting, license_class, modality, memory_gb, size_label, visibility, ring, stage, maturity, cost_class, house_status, first_seen, created_at, updated_at, recheck_after, parent_id, family, version) VALUES ('00000000000000000000000002', 'fieldglass', 'Fieldglass', 'tool', 'Sample: A desktop reader that links a passage to its original context.', 'Sample workflow
+INSERT OR IGNORE INTO entries (id, slug, name, kind, summary, body_md, vendor, hosting, license_class, modality, memory_gb, size_label, visibility, ring, stage, maturity, cost_class, house_status, first_seen, created_at, updated_at, recheck_after, parent_id, family, version) VALUES ('00000000000000000000000002', 'fen-glass-reader', 'Fen Glass Reader', 'tool', 'Sample: A desktop reader that links a passage to its original context.', 'Sample workflow
 
-Fieldglass groups observations by source and records the date for each claim. A reviewer can compare the findings against the original references.', 'Copper Fen', 'local', 'open', 'text', NULL, NULL, 'public', 'trial', 'tracked', 'emerging', 'free', 'new', '2026-12-01T12:00:00.000Z', '2026-12-01T12:00:00.000Z', '2026-12-15T12:00:00.000Z', NULL, NULL, NULL, NULL);
+Fen Glass Reader groups observations by source and records the date for each claim. A reviewer can compare the findings against the original references.', 'Copper Fen', 'local', 'open', 'text', NULL, NULL, 'public', 'trial', 'tracked', 'emerging', 'free', 'new', '2026-12-01T12:00:00.000Z', '2026-12-01T12:00:00.000Z', '2026-12-15T12:00:00.000Z', NULL, NULL, NULL, NULL);
 INSERT OR IGNORE INTO entry_tags (entry_id, tag) VALUES ('00000000000000000000000002', 'indexing');
-INSERT OR IGNORE INTO entry_links (id, entry_id, kind, url) VALUES ('00000000000000000000000402', '00000000000000000000000002', 'docs', 'https://example.com/docs/fieldglass');
+INSERT OR IGNORE INTO entry_links (id, entry_id, kind, url) VALUES ('00000000000000000000000402', '00000000000000000000000002', 'docs', 'https://example.com/docs/fen-glass-reader');
 INSERT OR IGNORE INTO events (id, entry_id, kind, occurred_at, visibility) VALUES ('00000000000000000000000202', '00000000000000000000000002', 'entry_created', '2026-12-15T12:00:00.000Z', 'public');
 INSERT OR IGNORE INTO entries (id, slug, name, kind, summary, body_md, vendor, hosting, license_class, modality, memory_gb, size_label, visibility, ring, stage, maturity, cost_class, house_status, first_seen, created_at, updated_at, recheck_after, parent_id, family, version) VALUES ('00000000000000000000000003', 'reed-mesh', 'Reed Mesh', 'technique', 'Sample: A context packing method for organizing fragmented notes.', 'Sample workflow
 
@@ -292,3 +292,20 @@ INSERT OR IGNORE INTO submissions (id, user_id, url, canonical_url, note, state,
 INSERT OR IGNORE INTO submissions (id, user_id, url, canonical_url, note, state, scan_verdict, scan_score, decline_reason, resulting_entry_id, created_at) VALUES ('00000000000000000000000853', 'e93511a42dd30f2c121e5a4e4802b9fb5ea20ad6aa7deec39a5668e16cfe525a', 'https://example.com/suggestions/3', 'https://example.com/suggestions/3', 'CANARY_OTHER_SUBMISSION_INTEL', 'approved', 'clear', 0, NULL, NULL, '2026-12-01T12:00:00.000Z');
 INSERT OR IGNORE INTO submissions (id, user_id, url, canonical_url, note, state, scan_verdict, scan_score, decline_reason, resulting_entry_id, created_at) VALUES ('00000000000000000000000854', '37cecd6d46558d1ba200eeb1bc103dbecd9bdaf5a64692387ac21f17e5110c5e', 'https://example.com/suggestions/4', 'https://example.com/suggestions/4', 'Sample submission', 'declined', 'clear', 0, 'Sample public reason.', NULL, '2026-12-01T12:00:00.000Z');
 INSERT OR IGNORE INTO submissions (id, user_id, url, canonical_url, note, state, scan_verdict, scan_score, decline_reason, resulting_entry_id, created_at) VALUES ('00000000000000000000000855', 'e93511a42dd30f2c121e5a4e4802b9fb5ea20ad6aa7deec39a5668e16cfe525a', 'https://example.com/suggestions/5', 'https://example.com/suggestions/5', 'CANARY_OTHER_SUBMISSION_INTEL', 'assessed', 'clear', 0, NULL, '00000000000000000000000001', '2026-12-01T12:00:00.000Z');
+INSERT OR IGNORE INTO entry_signals (entry_id, heat_public, heat_signed_in, heat_owner, stale) VALUES
+  ('00000000000000000000000001', 2.31, 2.31, 2.31, 0),
+  ('00000000000000000000000002', 1.68, 1.68, 1.68, 0),
+  ('00000000000000000000000003', 1.14, 1.14, 1.14, 0),
+  ('00000000000000000000000004', 0.64, 0.64, 0.64, 0),
+  ('00000000000000000000000006', 0.82, 0.82, 0.82, 1),
+  ('00000000000000000000000008', 1.27, 1.27, 1.27, 0),
+  ('00000000000000000000000009', 1.02, 1.02, 1.02, 0);
+INSERT OR IGNORE INTO source_signals (source_id, hit_public, hit_signed_in, hit_owner) VALUES
+  ('00000000000000000000000101', 0.60, 0.60, 0.60),
+  ('00000000000000000000000102', 0.50, 0.50, 0.50),
+  ('00000000000000000000000103', 0.25, 0.25, 0.25);
+INSERT OR IGNORE INTO events (id, kind, entry_id, occurred_at, visibility) VALUES
+  ('00000000000000000000000251', 'rank_changed', '00000000000000000000000001', '2026-12-16T12:00:00.000Z', 'public'),
+  ('00000000000000000000000252', 'ring_changed', '00000000000000000000000002', '2026-12-16T12:00:00.000Z', 'public'),
+  ('00000000000000000000000253', 'superseded', '00000000000000000000000016', '2026-12-16T12:00:00.000Z', 'public'),
+  ('00000000000000000000000254', 'new_sighting', '00000000000000000000000003', '2026-12-16T12:00:00.000Z', 'public');

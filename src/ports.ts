@@ -32,6 +32,7 @@ export interface Exporter { deliver(payload: Row): Promise<void> }
 export interface RateLimit { consume(key: string, window: number, limit: number): Promise<boolean> }
 export interface Transport { fetch(input: string, init?: RequestInit): Promise<Response> }
 export interface Schedule { enqueue(task: Promise<unknown>): void }
+export interface ScheduledContext { waitUntil(task: Promise<unknown>): void }
 
 export const q = (sql: string, ...values: Value[]): Query => ({ sql, values });
 export function registry<T, C>() {

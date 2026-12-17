@@ -17,6 +17,18 @@ const records = (value: unknown) => value as Row[];
 const rate = (ids: Set<unknown>, entries: Map<unknown, Row>) => ids.size ?
   [...ids].filter(id => ['adopt', 'trial'].includes(String(entries.get(id)?.ring))).length / ids.size : null;
 
+export async function deliverRouted(ports: Adapters, id?: string) {
+  const pending = await ports.storage.all(id
+    ? q('SELECT id, kind, payload FROM notifier_queue WHERE id = ? AND delivered_at IS NULL', id)
+    : q('SELECT id, kind, payload FROM notifier_queue WHERE delivered_at IS NULL ORDER BY id LIMIT 100'));
+  for (const row of pending) {
+    try {
+      await ports.notifier.notify({ id: row.id, kind: row.kind, payload: JSON.parse(String(row.payload)) });
+      await ports.storage.batch([q('UPDATE notifier_queue SET delivered_at = ? WHERE id = ?', ports.clock.now().toISOString(), String(row.id))]);
+    } catch { /* Scheduled delivery retries pending records. */ }
+  }
+}
+
 export async function signals(ports: Adapters) {
   const { storage, clock, embedder } = ports;
   const now = clock.now();
@@ -67,7 +79,8 @@ export async function signals(ports: Adapters) {
         const weight = reliability.get(sighting.source_id)?.[tier] ?? .5;
         const age = Math.max(0, now.valueOf() - Date.parse(String(sighting.seen_at))) / day;
         const score = Math.exp(-age / 30) * (.25 + .75 * weight);
-        const group = source?.series_id ?? sighting.source_id;
+        const projected = boards[tier].sources.find(item => item.id === sighting.source_id);
+        const group = (projected?.series as Row | null)?.id ?? source?.id ?? sighting.source_id;
         independent.set(group, Math.max(independent.get(group) ?? 0, score));
       }
       return [...independent.values()].reduce((sum, value) => sum + value, 0);
@@ -128,7 +141,8 @@ export async function signals(ports: Adapters) {
     await storage.batch(matched.map(event => insert('watch_hits', { user_id: String(watch.user_id), event_id: String(event.id) }, 'ON CONFLICT DO NOTHING')));
   }
 
-  const pending = await storage.all(q('SELECT id, kind, payload FROM notifier_queue WHERE delivered_at IS NULL ORDER BY id LIMIT 100'));
+  await deliverRouted(ports);
+  await storage.batch([q('DELETE FROM rate_limits WHERE bucket < ?', Math.floor(now.valueOf() / 60_000) - 1440)]);
   const digestKey = 'digest:' + date.slice(0, 10);
   const newAfter = new Date(now.valueOf() - day).toISOString();
   const [sent] = await storage.all(q('SELECT key FROM kv WHERE key = ?', digestKey));
@@ -138,11 +152,9 @@ export async function signals(ports: Adapters) {
     const due = ownerBoard.entries.filter(row => row.recheck_after && String(row.recheck_after) <= date && (!row.last_checked || String(row.last_checked) < String(row.recheck_after)))
       .map(row => ({ id: row.id, slug: row.slug, name: row.name, recheck_after: row.recheck_after }));
     const hits = events.filter(row => String(row.occurred_at) >= newAfter && ['rank_changed', 'ring_changed', 'status_changed', 'superseded'].includes(String(row.kind)));
-    if (pending.length || headlines.length || due.length || hits.length) {
-      await ports.notifier.notify({ id: digestKey, kind: 'intel_digest', candidates: headlines, due, changes: hits.length,
-        routed: pending.map(row => ({ id: row.id, kind: row.kind, payload: JSON.parse(String(row.payload)) })),
-      });
-      await storage.batch([insert('kv', { key: digestKey, value: date }, 'ON CONFLICT DO NOTHING'), ...pending.map(row => q('UPDATE notifier_queue SET delivered_at = ? WHERE id = ?', date, String(row.id)))]);
+    if (headlines.length || due.length || hits.length) {
+      await ports.notifier.notify({ id: digestKey, kind: 'intel_digest', candidates: headlines, due, changes: hits.length });
+      await storage.batch([insert('kv', { key: digestKey, value: date }, 'ON CONFLICT DO NOTHING')]);
     }
   }
   if (setting(ports.env, 'EXPORTER', 'pull') !== 'pull') {

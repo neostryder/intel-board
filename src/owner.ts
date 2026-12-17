@@ -7,6 +7,7 @@ import type { WorkflowTable } from './read';
 import { array, record, value } from './rules';
 import type { Table } from './rules';
 import { latestDispositions } from './service';
+import { deliverRouted } from './signals';
 import { insert, Writer } from './write';
 
 const writable: Record<string, Table> = {
@@ -21,7 +22,7 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   if (principal.tier !== 'owner' || !principal.user || principal.role) reject(403, 'Owner access is required');
   if (request.method === 'GET' || request.method === 'HEAD') {
     if (resource === 'submissions') return page(await reader.submissionQueue(), url);
-    if (resource === 'events') return page((await reader.board()).events, url);
+    if (resource === 'events') return page(await reader.ownerEvents(), url);
     if (resource === 'watchlist' || resource === 'decisions') {
       const latest = await latestDispositions(scope);
       const board = await reader.board();
@@ -55,6 +56,7 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   const input = await body(request);
   const writer = new Writer(scope);
   let result: Row;
+  let delivery: string | undefined;
   if (resource === 'submissions' && key) {
     const submission = requireItem(await writer.find('submissions', 'id', key));
     if (!['queued', 'flagged', 'awaiting_approval'].includes(String(submission.state))) reject(409, 'Submission already decided');
@@ -94,7 +96,8 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   } else if (resource === 'route') {
     result = await writer.save('proposals', input);
     const entry = requireItem(await writer.find('entries', 'id', String(input.entry_id)));
-    writer.add(insert('notifier_queue', { id: writer.id(), kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal: input }) }));
+    delivery = writer.id();
+    writer.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal: input }) }));
   } else if (['supersede', 'merge'].includes(resource) && key) {
     const entry = requireItem(await writer.find('entries', 'id', key));
     const newer = requireItem(await writer.find('entries', 'id', String(input.newer)));
@@ -113,11 +116,14 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     }, key);
     if (resource === 'merge') {
       const keep = String(newer.id);
-      writer.add(q('INSERT OR IGNORE INTO entry_tags (entry_id, tag) SELECT ?, tag FROM entry_tags WHERE entry_id = ?', keep, key));
+      const levels = ['public', 'signed_in', 'owner'];
+      const from = entry.stage === 'tracked' ? levels.indexOf(String(entry.visibility)) : 2;
+      const to = newer.stage === 'tracked' ? levels.indexOf(String(newer.visibility)) : 2;
+      const rank = Math.max(from, to);
+      // Tags and links inherit their entry's visibility and lack independent tiers.
+      if (to >= from) writer.add(q('INSERT OR IGNORE INTO entry_tags (entry_id, tag) SELECT ?, tag FROM entry_tags WHERE entry_id = ?', keep, key));
       for (const table of ['entry_facts', 'entry_links', 'sightings']) {
-        // Visibility follows both records through the merge.
-        const rank = Math.max(['public', 'signed_in', 'owner'].indexOf(String(entry.visibility)), ['public', 'signed_in', 'owner'].indexOf(String(newer.visibility)));
-        if (table === 'entry_links' && rank > 0 && newer.visibility !== entry.visibility) continue;
+        if (table === 'entry_links' && to < from) continue;
         writer.add(table === 'entry_links' ? q('UPDATE entry_links SET entry_id = ? WHERE entry_id = ?', keep, key) :
           q('UPDATE ' + table + ' SET entry_id = ?, visibility = CASE WHEN visibility = ? OR ? = ? THEN ? WHEN visibility = ? OR ? = ? THEN ? ELSE ? END WHERE entry_id = ?',
             keep, 'owner', rank, 2, 'owner', 'signed_in', rank, 1, 'signed_in', 'public', key));
@@ -125,11 +131,14 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     }
     writer.event('superseded', { entry_id: key, visibility: entry.visibility === newer.visibility ? String(entry.visibility) : 'owner' });
     const refs = (await reader.workflow('external_refs')).filter(row => row.entry_id === entry.id);
-    writer.add(insert('notifier_queue', { id: writer.id(), kind: 'superseded', payload: JSON.stringify({ older: key, newer: newer.id, reason, refs }) }));
+    delivery = writer.id();
+    writer.add(insert('notifier_queue', { id: delivery, kind: 'superseded', payload: JSON.stringify({ older: key, newer: newer.id, reason, refs }) }));
   } else if (Object.hasOwn(writable, resource)) {
     result = await writer.save(writable[resource], input, key);
   } else {
     return reject(404, 'Owner route not found');
   }
-  return writer.commit(result, input);
+  const saved = await writer.commit(result, input);
+  if (delivery) await deliverRouted(ports, delivery);
+  return saved;
 }

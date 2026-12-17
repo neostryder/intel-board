@@ -1,6 +1,7 @@
 import { adapters } from './adapters';
 import type { Adapters } from './adapters';
 import { humanSession, isBot, nextPath } from './auth';
+import { errorResponse, requestText } from './http';
 import { cookies, escape, problem, q, setting, sha256 } from './ports';
 import type { Env, Principal } from './ports';
 
@@ -8,6 +9,7 @@ const publicPrincipal: Principal = { tier: 'public' };
 const secure = (response: Response, cookie = '') => {
   const headers = new Headers(response.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   headers.set('Referrer-Policy', 'same-origin');
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -39,7 +41,7 @@ export interface RequestScope {
 function interstitial(ports: Adapters, next: string, failed = false) {
   const name = escape(setting(ports.env, 'SITE_NAME', 'Intel'));
   const widget = ports.human.widget(setting(ports.env, 'TURNSTILE_SITE_KEY'));
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verify access | ${name}</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/app.css"></head><body><main class="gate panel"><h1>${name}</h1><p>Verify access to open the board.</p>${failed ? '<p role="alert">Verification failed. Please try again.</p>' : ''}<form method="post" action="/__human/verify"><input type="hidden" name="next" value="${escape(next)}">${widget}<button type="submit">Open the board</button></form><p><a href="/auth/login?next=${encodeURIComponent(next)}">Sign in</a></p></main></body></html>`, {
+  return new Response(`<!doctype html><html lang="en" data-theme="dark" data-style="simple"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verify access | ${name}</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/app.css"></head><body><main class="gate panel"><h1>${name}</h1><p>Verify access to open the board.</p>${failed ? '<p role="alert">Verification failed. Please try again.</p>' : ''}<form method="post" action="/__human/verify"><input type="hidden" name="next" value="${escape(next)}">${widget}<button type="submit">Open the board</button></form><p><a href="/auth/login?next=${encodeURIComponent(next)}">Sign in</a></p></main></body></html>`, {
     status: failed ? 403 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }
@@ -50,8 +52,7 @@ async function verify(request: Request, ports: Adapters) {
   if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return problem(403, 'Origin denied');
   const hash = await sha256(request.headers.get('CF-Connecting-IP') ?? 'local');
   if (!await ports.rate.consume('verify:' + hash, 60_000, 12)) return problem(429, 'Verification limit reached');
-  const raw = await request.text();
-  if (raw.length > 4096) return problem(413, 'Verification body too large');
+  const raw = await requestText(request, 4096);
   const data = new URLSearchParams(raw);
   const next = nextPath(data.get('next'), request);
   if (!await ports.human.verify(data.get('cf-turnstile-response') ?? '', url.hostname)) return interstitial(ports, next, true);
@@ -109,7 +110,7 @@ export async function gate(request: Request, env: Env, route: (scope: RequestSco
       return secure(interstitial(ports, nextPath(pathname + url.search, request)));
     }
     return secure(await route({ request, url, ports, principal: publicPrincipal, meta: false }), session.cookie);
-  } catch {
-    return secure(problem(500, 'The request could not be completed'));
+  } catch (error) {
+    return secure(errorResponse(error));
   }
 }

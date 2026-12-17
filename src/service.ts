@@ -93,7 +93,22 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     const run = input.run_id === undefined ? {} : { run_id: value('id', input.run_id) };
     const items: Row[] = [];
     for (const name of allowed) {
-      for (const item of array(input[name], 40)) items.push(await writer.save(backed[name], { ...run, ...record(item) }));
+      for (const item of array(input[name], 40)) {
+        const row: Row = { ...run, ...record(item) };
+        if (row.entry_slug !== undefined && ['facts', 'sightings', 'fit', 'measurements', 'links'].includes(name)) {
+          const entry = requireItem(await writer.find('entries', 'slug', value('slug', row.entry_slug)));
+          if (row.entry_id !== undefined && row.entry_id !== entry.id) reject(422, 'Entry references disagree');
+          row.entry_id = entry.id;
+          delete row.entry_slug;
+        }
+        if (row.source_url !== undefined && ['facts', 'sightings', 'source-links'].includes(name)) {
+          const source = requireItem(await writer.find('sources', 'url', value('url', row.source_url)));
+          if (row.source_id !== undefined && row.source_id !== source.id) reject(422, 'Source references disagree');
+          row.source_id = source.id;
+          delete row.source_url;
+        }
+        items.push(await writer.save(backed[name], row));
+      }
     }
     if (!items.length || items.length > 80) reject(422, 'A batch requires between one and eighty records');
     output = { items };
@@ -109,7 +124,7 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     if (row.state === 'assessed' && row.resulting_entry_id !== entry) reject(409, 'Submission already has a result');
     if (row.state === 'approved') {
       writer.add(q('UPDATE submissions SET state = ?, resulting_entry_id = ? WHERE id = ? AND state = ?', 'assessed', entry, id, 'approved'));
-      writer.event('submission_assessed', { entry_id: entry, user_id: String(row.user_id), visibility: 'signed_in' });
+      writer.event('submission_assessed', { user_id: String(row.user_id), visibility: 'signed_in' });
     }
     output = { id, state: 'assessed' };
   } else if (Object.hasOwn(backed, resource)) {

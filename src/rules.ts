@@ -19,7 +19,7 @@ export const rules = {
   entry_links: schema({ entry_id: 'id', kind: 'text', url: 'url' }, 'entry_id kind url'),
   entry_fields_private: schema({ entry_id: 'id', field: 'slug', value: 'note' }, 'entry_id field value', 'entry_id field'),
   sources: schema({ title: 'text', url: 'url', channel_or_author: 'text', published_at: 'date', summary: 'note', reliability_note: 'note', visibility: 'visibility', series_id: 'id', duration_seconds: 'integer', language: 'text', extraction_method: 'text', reach_state: 'reach_state', public_stub: 'note', kind: 'source_kind' }, 'title kind'),
-  source_series: schema({ label: 'text', cadence: 'text', reliability: 'number', visibility: 'visibility' }, 'label'),
+  source_series: schema({ label: 'text', cadence: 'text', reliability: 'number', visibility: 'visibility', shape: 'slug' }, 'label'),
   source_links: schema({ source_id: 'id', url: 'url', reach_state: 'reach_state' }, 'source_id url'),
   sightings: schema({ source_id: 'id', entry_id: 'id', seen_at: 'date', locator: 'text', paraphrase: 'note', stance: 'stance', visibility: 'visibility' }, 'source_id entry_id'),
   arenas: schema({ slug: 'slug', name: 'text', description: 'note', lens: 'lens', visibility: 'visibility' }, 'slug name'),

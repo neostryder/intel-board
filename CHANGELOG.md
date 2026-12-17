@@ -1,0 +1,23 @@
+# Changelog
+
+## 1.0.0
+
+### Added
+
+- [public] The board ships a technology radar, searchable entry table, dossiers, source views, arena rankings, comparisons, and public metadata.
+- [signed_in] Accounts can save states, private notes, watches, presets, and submissions, and issue a private Atom feed token.
+- [owner] The intake workflow supports runs, candidates, dispositions, needs, fit, proposals, and submission moderation.
+- [service] Scoped clients can write through REST and MCP, import a ledger, and export a public or owner snapshot.
+
+### Changed
+
+- [public] The repository scaffold now runs a native web app and a local Worker with fictional seed data.
+
+### Fixed
+
+- [public] Both Codex palettes have AA contrast for normal text and status chips on their supported backgrounds.
+
+### Security
+
+- [public] Human verification and tier-scoped projections protect REST, previews, search, and alternate entry representations.
+- [owner] Foreign keys, schema validation, write limits, and atomic service transactions guard intake and workflow records.

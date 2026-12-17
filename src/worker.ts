@@ -10,7 +10,9 @@ import { ownerRoute } from './owner';
 import { publicRead } from './reads';
 import { Reader } from './read';
 import { serviceRead, serviceWrite } from './service';
-import type { Env } from './ports';
+import { ports } from './adapters';
+import { setting } from './ports';
+import type { Env, ScheduledContext } from './ports';
 
 export async function route(scope: RequestScope): Promise<Response> {
   const { request, url, principal, ports } = scope;
@@ -51,5 +53,7 @@ export async function route(scope: RequestScope): Promise<Response> {
 
 export default {
   fetch(request: Request, env: Env) { return gate(request, env, route); },
-  scheduled(_event: unknown, env: Env, schedule: { waitUntil(task: Promise<unknown>): void }) { schedule.waitUntil(signals(context(env))); },
+  scheduled(_event: unknown, env: Env, schedule: ScheduledContext) {
+    ports.schedule.select(setting(env, 'SCHEDULE', 'worker'), schedule).enqueue(signals(context(env)));
+  },
 };
