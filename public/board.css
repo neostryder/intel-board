@@ -56,8 +56,9 @@ a.quadrant:hover { background: var(--wash); }
 .point[data-side="start"] .tip { left: 0; transform: translate(0, .2rem); }
 .point[data-side="end"] .tip { left: auto; right: 0; transform: translate(0, .2rem); }
 .point:hover, .point:focus-visible, .point[data-active] { z-index: 4; }
-.point:hover .tip, .point:focus-visible .tip, .point[data-active] .tip { opacity: 1; transform: translate(-50%, 0); }
-.point[data-side="start"]:is(:hover, :focus-visible, [data-active]) .tip, .point[data-side="end"]:is(:hover, :focus-visible, [data-active]) .tip { transform: none; }
+/* The detail card already names the active point, so its label only appears on hover or focus and leaves the ring labels readable. */
+.point:hover .tip, .point:focus-visible .tip { opacity: 1; transform: translate(-50%, 0); }
+.point[data-side="start"]:is(:hover, :focus-visible) .tip, .point[data-side="end"]:is(:hover, :focus-visible) .tip { transform: none; }
 .point:hover .dot, .point:focus-visible .dot { scale: 1.3; }
 .point[data-active] .dot { scale: 1.4; outline: 2px solid currentColor; outline-offset: 3px; }
 .point:focus-visible { outline: 2px solid var(--chosen-accent); outline-offset: 1px; }
