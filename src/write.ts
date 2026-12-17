@@ -1,0 +1,191 @@
+import type { RequestScope } from './gate';
+import { array, record, rules, validate, value } from './rules';
+import type { Table } from './rules';
+import { q, sha256 } from './ports';
+import type { Query, Row, Value } from './ports';
+import { reject, requireItem } from './http';
+
+type Fields = Record<string, Value>;
+const columns = (row: Fields) => Object.keys(row);
+export function insert(table: string, row: Fields, conflict = '') {
+  const keys = columns(row);
+  return q('INSERT INTO ' + table + ' (' + keys.join(', ') + ') VALUES (' + keys.map(() => '?').join(', ') + ')' + (conflict ? ' ' + conflict : ''), ...Object.values(row));
+}
+export function upsert(table: string, row: Fields, keys: string[]) {
+  const fields = columns(row).filter(column => !keys.includes(column) && column !== 'created_at');
+  return insert(table, row, 'ON CONFLICT(' + keys.join(', ') + ') DO ' + (fields.length ? 'UPDATE SET ' + fields.map(field => field + ' = excluded.' + field).join(', ') : 'NOTHING'));
+}
+
+export class Writer {
+  readonly queries: Query[] = [];
+  readonly now: string;
+  private readonly found = new Map<string, Row>();
+
+  constructor(readonly scope: RequestScope) {
+    this.now = scope.ports.clock.now().toISOString();
+  }
+
+  get storage() { return this.scope.ports.storage; }
+  id() { return this.scope.ports.clock.id(); }
+  add(query: Query) { this.queries.push(query); }
+
+  async find(table: string, field: string, key: Value) {
+    return this.found.get(table + ':' + field + ':' + key) ?? (await this.storage.all(q('SELECT * FROM ' + table + ' WHERE ' + field + ' = ?', key)))[0];
+  }
+
+  event(kind: string, target: Fields = {}, detail?: unknown) {
+    this.add(insert('events', {
+      id: this.id(), kind, occurred_at: this.now, actor: this.scope.principal.actor ?? null,
+      visibility: 'owner', ...target, detail: detail === undefined ? null : JSON.stringify(detail),
+    }));
+  }
+
+  async save(table: Table, input: Row, id?: string) {
+    const keys = rules[table].keys;
+    const pending = { ...input };
+    const fingerprint = table === 'entries' && pending.fingerprint !== undefined ? value('fingerprint', pending.fingerprint) : null;
+    const tags = table === 'entries' && input.tags !== undefined ? array(input.tags, 30).map(tag => value('slug', tag)) : null;
+    const run = pending.run_id === undefined || table === 'run_reports' ? null : value('id', pending.run_id);
+    const locator = run ? value('text', pending.run_locator ?? null) : null;
+    const extras = [...(run ? ['run_id', 'run_locator'] : []), ...(table === 'entries' ? ['fingerprint', 'tags'] : [])];
+    let clean = validate(table, input, true, extras);
+    if (table === 'entries' && fingerprint) {
+      const seen = await this.find('seen', 'fingerprint', fingerprint);
+      if (seen) {
+        if (id && id !== seen.entry_id) reject(409, 'Fingerprint already belongs to another entry');
+        id = String(seen.entry_id);
+      }
+    }
+    let existing = id ? await this.find(table, 'id', id) : null;
+    for (const field of ['slug', 'canonical_url', ...(table === 'sources' ? ['url'] : []), ...(table === 'runs' ? ['number'] : [])]) {
+      if (!clean[field]) continue;
+      const match = await this.find(table, field, clean[field]);
+      if (match && existing && existing.id !== match.id) reject(409, 'Record keys refer to different items');
+      existing ??= match;
+    }
+    if (id && !existing) reject(404, 'Record not found');
+    if (!existing) clean = validate(table, input, false, extras);
+    const effective = { ...existing, ...clean };
+    if (table === 'entries') {
+      if (effective.stage === 'candidate') clean.visibility = 'owner';
+      if (effective.kind === 'release' && !effective.parent_id) reject(422, 'A release requires a parent entry');
+      if ([effective.active_params, effective.memory_gb].some(item => typeof item === 'number' && item < 0)) reject(422, 'Size must be nonnegative');
+      clean.updated_at = this.now;
+      clean.created_at = String(existing?.created_at ?? this.now);
+      if (!existing && !clean.first_seen) clean.first_seen = this.now;
+    }
+    if (table === 'sources' && ['email', 'conversation'].includes(String(effective.kind))) clean.visibility = 'owner';
+    if (table === 'sightings' && !effective.seen_at) clean.seen_at = this.now;
+    if (table === 'assessments' && !effective.run_at) clean.run_at = this.now;
+    if (table === 'fit_assessments' && !effective.assessed_at) clean.assessed_at = this.now;
+    if (table === 'measurements' && !effective.measured_at) clean.measured_at = this.now;
+    if (table === 'runs') {
+      if (!effective.started_at) clean.started_at = this.now;
+      if (!effective.number) {
+        const [row] = await this.storage.all(q('SELECT coalesce(max(number), 0) + 1 AS number FROM runs'));
+        clean.number = Number(row.number);
+      }
+      if (clean.status === 'closed') {
+        if (!existing) reject(422, 'A run must be opened before it can close');
+        const [blocking] = await this.storage.all(q(`SELECT count(*) AS count FROM run_entries r
+          LEFT JOIN dispositions d ON d.id = (SELECT id FROM dispositions WHERE entry_id = r.entry_id ORDER BY decided_at DESC, rowid DESC LIMIT 1)
+          WHERE r.run_id = ? AND NOT coalesce(d.disposition IN ('declined','done') OR (d.disposition = 'watching' AND d.trigger_at IS NOT NULL)
+          OR (d.disposition = 'picked' AND EXISTS (SELECT 1 FROM proposals WHERE entry_id = r.entry_id)), 0)`, String(existing.id)));
+        if (blocking.count) reject(409, 'The run still has unresolved entries');
+      }
+    }
+    if (keys.includes('id')) clean.id = String(existing?.id ?? this.id());
+    const recordId = String(clean.id ?? clean.entry_id ?? '');
+    this.add(upsert(table, clean, keys));
+    const merged = { ...existing, ...clean };
+    for (const field of ['id', 'slug', 'canonical_url', 'url', 'number']) {
+      if (merged[field]) this.found.set(table + ':' + field + ':' + merged[field], merged);
+    }
+    if (table === 'entries') {
+      if (tags) {
+        this.add(q('DELETE FROM entry_tags WHERE entry_id = ?', recordId));
+        for (const tag of new Set(tags)) this.add(insert('entry_tags', { entry_id: recordId, tag }));
+      }
+      if (fingerprint) this.add(insert('seen', { fingerprint, entry_id: recordId, first_seen: this.now }, 'ON CONFLICT(fingerprint) DO NOTHING'));
+      const tier = String(merged.stage === 'tracked' || merged.stage === undefined ? merged.visibility ?? 'owner' : 'owner');
+      for (const [field, kind] of [['ring', 'ring_changed'], ['house_status', 'status_changed'], ['version', 'version_changed']]) {
+        if (existing && clean[field] !== undefined && clean[field] !== existing[field]) this.event(kind, { entry_id: recordId, visibility: tier });
+      }
+      if (!existing) {
+        this.event('entry_created', { entry_id: recordId, visibility: tier });
+        this.disposition({ entry_id: recordId, disposition: 'watching' });
+      }
+    }
+    if (table === 'sightings') this.event('new_sighting', { entry_id: clean.entry_id, source_id: clean.source_id, visibility: clean.visibility ?? 'owner' });
+    if (run) {
+      if (table === 'entries' || table === 'sources') {
+        const source = table === 'sources';
+        const key = source ? 'source_id' : 'entry_id';
+        this.add(upsert(source ? 'run_sources' : 'run_entries', { run_id: run, [key]: recordId, locator }, ['run_id', key]));
+      } else if (table === 'sightings') {
+        this.add(upsert('run_entries', { run_id: run, entry_id: clean.entry_id, locator }, ['run_id', 'entry_id']));
+        this.add(upsert('run_sources', { run_id: run, source_id: clean.source_id, locator }, ['run_id', 'source_id']));
+      } else {
+        await this.find('runs', 'id', run).then(requireItem);
+      }
+    }
+    this.event('write_' + table, {}, { id: recordId || null, run_id: run });
+    return { id: recordId, action: existing ? 'updated' : 'created' };
+  }
+
+  disposition(input: Row) {
+    const clean = validate('dispositions', input, false);
+    const id = this.id();
+    this.add(insert('dispositions', { ...clean, id, decided_at: this.now, decided_by: this.scope.principal.actor ?? 'system' }));
+    this.event('disposition_changed', { entry_id: clean.entry_id });
+    return { id };
+  }
+
+  async assessment(input: Row) {
+    const { scores, evidence_entries, evidence_sources, ...fields } = input;
+    const response = await this.save('assessments', { ...fields, status: 'draft' });
+    for (const score of array(scores, 80)) {
+      const item = record(score);
+      const criterion = requireItem(await this.find('arena_criteria', 'id', String(item.criterion_id)));
+      if (criterion.arena_id !== fields.arena_id) reject(422, 'Score criterion belongs to another arena');
+      const membership = await this.storage.all(q('SELECT entry_id FROM arena_members WHERE arena_id = ? AND entry_id = ?', String(fields.arena_id), String(item.entry_id)));
+      if (!membership.length) reject(422, 'Score entry is not an arena member');
+      await this.save('assessment_scores', { ...item, assessment_id: response.id });
+    }
+    for (const id of array(evidence_entries)) await this.save('assessment_entry_evidence', { assessment_id: response.id, entry_id: id });
+    for (const id of array(evidence_sources)) await this.save('assessment_source_evidence', { assessment_id: response.id, source_id: id });
+    return response;
+  }
+
+  async commit(result: Row, input: Row, idempotent = false): Promise<Row> {
+    const { request, url, principal } = this.scope;
+    const key = idempotent ? request.headers.get('Idempotency-Key') : null;
+    const actor = principal.actor ?? 'system';
+    const fingerprint = key ? await sha256(request.method + ' ' + url.pathname + '\n' + JSON.stringify(input)) : '';
+    if (key) {
+      if (key.length > 128 || !/^[\x21-\x7e]+$/.test(key)) reject(400, 'Invalid idempotency key');
+      const prior = await this.replay(key, input);
+      if (prior) return prior;
+      this.queries.unshift(insert('idempotency', { actor, key, fingerprint, result: JSON.stringify(result) }));
+    }
+    try {
+      await this.storage.batch(this.queries);
+      return result;
+    } catch {
+      if (key) {
+        const prior = await this.replay(key, input);
+        if (prior) return prior;
+      }
+      return reject(409, 'The write conflicts with the stored records');
+    }
+  }
+
+  async replay(key: string, input: Row) {
+    const { request, url, principal } = this.scope;
+    const fingerprint = await sha256(request.method + ' ' + url.pathname + '\n' + JSON.stringify(input));
+    const [prior] = await this.storage.all(q('SELECT fingerprint, result FROM idempotency WHERE actor = ? AND key = ?', principal.actor ?? 'system', key));
+    if (!prior) return null;
+    if (prior.fingerprint !== fingerprint) reject(409, 'The idempotency key belongs to another request');
+    return JSON.parse(String(prior.result)) as Row;
+  }
+}

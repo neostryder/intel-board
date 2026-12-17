@@ -1,0 +1,45 @@
+import { accountRoute, atom } from './account';
+import { gate } from './gate';
+import type { RequestScope } from './gate';
+import { errorResponse, json, reject } from './http';
+import { ownerRoute } from './owner';
+import { publicRead } from './reads';
+import { Reader } from './read';
+import { serviceRead, serviceWrite } from './service';
+import type { Env } from './ports';
+
+export async function route(scope: RequestScope): Promise<Response> {
+  const { request, url, principal, ports } = scope;
+  const read = ['GET', 'HEAD'].includes(request.method);
+  const reader = new Reader(ports.storage, principal);
+  try {
+    if (url.pathname === '/api/v1/me/feed.atom' && read && !scope.meta) return await atom(scope);
+    if (scope.meta) reject(404, 'Route not found');
+    if (url.pathname.startsWith('/api/v1/')) {
+      const path = url.pathname.slice('/api/v1/'.length).split('/').filter(Boolean).map(decodeURIComponent);
+      const [group, resource, key] = path;
+      let output: unknown;
+      if (group === 'svc' && path.length <= 3 && resource) {
+        if (read && !key) output = await serviceRead(scope, resource);
+        else if (['POST', 'PATCH', 'PUT'].includes(request.method)) output = await serviceWrite(scope, resource, key);
+        else reject(405, 'Method is not supported');
+      } else if (group === 'me' && path.length <= 3) {
+        output = await accountRoute(scope, reader, resource, key);
+      } else if (group === 'owner' && resource && path.length <= 3) {
+        output = await ownerRoute(scope, reader, resource, key);
+      } else if (path.length <= 2 && read) {
+        output = await publicRead(scope, reader, path);
+      } else reject(404, 'Route not found');
+      return json(request, principal, output);
+    }
+    if (/^\/(?:api|auth|__human)(?:\/|$)/.test(url.pathname)) reject(404, 'Route not found');
+    if (!read) reject(405, 'Method is not supported');
+    return await (ports.env.ASSETS?.fetch(request) ?? Promise.resolve(new Response('Page not found', { status: 404 })));
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export default {
+  fetch(request: Request, env: Env) { return gate(request, env, route); },
+};

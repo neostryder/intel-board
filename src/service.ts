@@ -1,0 +1,121 @@
+import type { RequestScope } from './gate';
+import { body, page, reject, requireItem } from './http';
+import { q } from './ports';
+import type { Row } from './ports';
+import { Reader } from './read';
+import { array, record, value } from './rules';
+import type { Table } from './rules';
+import { Writer } from './write';
+
+const backed: Record<string, Table> = {
+  entries: 'entries', facts: 'entry_facts', links: 'entry_links', sources: 'sources', sightings: 'sightings', arenas: 'arenas',
+  criteria: 'arena_criteria', members: 'arena_members', 'source-series': 'source_series', 'source-links': 'source_links',
+  runs: 'runs', reports: 'run_reports', 'host-profiles': 'host_profiles', fit: 'fit_assessments', tricks: 'tricks',
+  measurements: 'measurements', unlocks: 'unlocks',
+};
+
+export async function serviceRead(scope: RequestScope, resource: string) {
+  const { principal, ports, url } = scope;
+  if (!principal.role) reject(401, 'Service authentication required');
+  const reader = new Reader(ports.storage, principal);
+  if (resource === 'changes') {
+    const { events } = await reader.board();
+    return page(events.filter(event => String(event.occurred_at) > (url.searchParams.get('since') ?? '')).sort((a, b) => String(a.id).localeCompare(String(b.id))), url);
+  }
+  if (principal.role === 'reader') reject(403, 'This service role cannot read the resource');
+  if (resource === 'pending-submissions' && principal.role === 'ingest') {
+    return page((await reader.submissionQueue()).filter(row => row.state === 'approved'), url);
+  }
+  if (resource === 'seen') {
+    const inputs = (url.searchParams.get('fingerprints') ?? '').split(',').filter(Boolean);
+    if (inputs.length > 80) reject(422, 'Too many fingerprints');
+    const fingerprints = inputs.map(item => value('fingerprint', item));
+    const rows = fingerprints.length ? await ports.storage.all(q('SELECT fingerprint, entry_id FROM seen WHERE fingerprint IN (' + fingerprints.map(() => '?').join(', ') + ')', ...fingerprints)) : [];
+    const seen = new Map(rows.map(row => [row.fingerprint, row.entry_id]));
+    return { items: fingerprints.map(fingerprint => ({ fingerprint, entry_id: seen.get(fingerprint) ?? null, seen: seen.has(fingerprint) })) };
+  }
+  if (resource === 'dispositions') {
+    const since = url.searchParams.get('since') ?? '';
+    return page((await reader.workflow('dispositions')).filter(row => String(row.decided_at) > since).sort((a, b) => String(a.id).localeCompare(String(b.id))), url);
+  }
+  if (resource === 'carryover') {
+    const now = ports.clock.now().toISOString();
+    const { entries } = await reader.board();
+    const dispositions = await latestDispositions(scope);
+    const links = await reader.workflow('run_entries');
+    const proposals = await reader.workflow('proposals');
+    const unresolved = (row: Row | undefined) => !row || (!['declined', 'done'].includes(String(row.disposition)) && !(row.disposition === 'watching' && row.trigger_at) && !(row.disposition === 'picked' && proposals.some(item => item.entry_id === row.entry_id)));
+    return {
+      runs: (await reader.workflow('runs')).filter(row => ['open', 'partial'].includes(String(row.status))).map(run => ({
+        ...run, undecided: links.filter(link => link.run_id === run.id && unresolved(dispositions.get(link.entry_id))).map(link => entries.find(entry => entry.id === link.entry_id)),
+      })),
+      watching: [...dispositions.values()].filter(row => row.disposition === 'watching' && row.trigger_at && String(row.trigger_at) <= now),
+      rechecks: entries.filter(row => row.stage === 'tracked' && row.recheck_after && String(row.recheck_after) <= now),
+    };
+  }
+  if (resource === 'supersession-candidates') {
+    const { entries } = await reader.board();
+    const candidates: Row[] = [];
+    const tracked = entries.filter(row => row.stage === 'tracked' && row.kind !== 'release');
+    const version = new Intl.Collator('en-US', { numeric: true });
+    for (const newer of tracked) {
+      for (const older of tracked) {
+        if (older.id === newer.id || older.superseded_by || newer.superseded_by) continue;
+        const family = older.vendor && older.family && older.version && newer.version && older.vendor === newer.vendor && older.family === newer.family && version.compare(String(newer.version), String(older.version)) > 0;
+        const peer = newer.memory_gb != null && older.memory_gb != null && Number(newer.memory_gb) <= Number(older.memory_gb) &&
+          (newer.standings as Row[]).some(a => (older.standings as Row[]).some(b => a.slug === b.slug && Number(a.rank) < Number(b.rank)));
+        if (family || peer) candidates.push({ id: newer.id + ':' + older.id, newer: newer.id, older: older.id, basis: family ? 'family_version' : 'arena_footprint' });
+      }
+    }
+    return page(candidates, url);
+  }
+  return reject(404, 'Service route not found');
+}
+
+export async function latestDispositions(scope: RequestScope) {
+  const rows = await scope.ports.storage.all(q('SELECT * FROM dispositions ORDER BY decided_at ASC, rowid ASC'));
+  return new Map(rows.map(row => [row.entry_id, row]));
+}
+
+export async function serviceWrite(scope: RequestScope, resource: string, id?: string, payload?: Row) {
+  if (scope.principal.role !== 'ingest') reject(403, 'Ingest credentials required');
+  const input = payload ?? await body(scope.request);
+  const writer = new Writer(scope);
+  const key = scope.request.headers.get('Idempotency-Key');
+  if (key) {
+    const replay = await writer.replay(key, input);
+    if (replay) return replay;
+  }
+  let output: Row;
+  if (resource === 'batch') {
+    const allowed = ['entries', 'sources', 'facts', 'sightings', 'reports', 'fit', 'measurements', 'links', 'source-links'];
+    if (Object.keys(input).some(key => key !== 'run_id' && !allowed.includes(key))) reject(422, 'Unexpected batch collection');
+    const run = input.run_id === undefined ? {} : { run_id: value('id', input.run_id) };
+    const items: Row[] = [];
+    for (const name of allowed) {
+      for (const item of array(input[name], 40)) items.push(await writer.save(backed[name], { ...run, ...record(item) }));
+    }
+    if (!items.length || items.length > 80) reject(422, 'A batch requires between one and eighty records');
+    output = { items };
+  } else if (resource === 'assessments' && !id) {
+    output = await writer.assessment(input);
+  } else if (resource === 'rechecks' && id) {
+    output = await writer.save('entries', { recheck_after: input.recheck_after, ...(input.run_id ? { run_id: input.run_id } : {}) }, id);
+  } else if (resource === 'assessed' && id) {
+    const row = requireItem(await writer.find('submissions', 'id', id));
+    if (row.state !== 'approved' && row.state !== 'assessed') reject(409, 'Submission is not approved');
+    const entry = value('id', input.resulting_entry_id);
+    requireItem(await writer.find('entries', 'id', entry));
+    if (row.state === 'assessed' && row.resulting_entry_id !== entry) reject(409, 'Submission already has a result');
+    if (row.state === 'approved') {
+      writer.add(q('UPDATE submissions SET state = ?, resulting_entry_id = ? WHERE id = ? AND state = ?', 'assessed', entry, id, 'approved'));
+      writer.event('submission_assessed', { entry_id: entry, user_id: String(row.user_id), visibility: 'signed_in' });
+    }
+    output = { id, state: 'assessed' };
+  } else if (Object.hasOwn(backed, resource)) {
+    output = await writer.save(backed[resource], input, id);
+  } else {
+    return reject(404, 'Service route not found');
+  }
+  return writer.commit(output, input, true);
+}
