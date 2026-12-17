@@ -102,6 +102,8 @@ export class Writer {
       if (merged[field]) this.found.set(table + ':' + field + ':' + merged[field], merged);
     }
     if (table === 'entries') {
+      this.add(q('DELETE FROM embeddings WHERE entry_id = ?', recordId));
+      this.add(q('DELETE FROM entry_signals WHERE entry_id = ?', recordId));
       if (tags) {
         this.add(q('DELETE FROM entry_tags WHERE entry_id = ?', recordId));
         for (const tag of new Set(tags)) this.add(insert('entry_tags', { entry_id: recordId, tag }));

@@ -1,6 +1,7 @@
 import { accountRoute, atom } from './account';
 import { serviceExport } from './export';
-import { gate } from './gate';
+import { context, gate } from './gate';
+import { signals } from './signals';
 import type { RequestScope } from './gate';
 import { errorResponse, json, reject } from './http';
 import { ownerRoute } from './owner';
@@ -43,4 +44,5 @@ export async function route(scope: RequestScope): Promise<Response> {
 
 export default {
   fetch(request: Request, env: Env) { return gate(request, env, route); },
+  scheduled(_event: unknown, env: Env, schedule: { waitUntil(task: Promise<unknown>): void }) { schedule.waitUntil(signals(context(env))); },
 };

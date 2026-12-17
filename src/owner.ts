@@ -72,7 +72,10 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     const state = value('assessment_status', input.status);
     if (!state) reject(422, 'A publication status is required');
     result = await writer.save('assessments', { status: state, visibility: input.visibility ?? item.visibility }, key);
-    if (state === 'published') writer.event('rank_changed', { arena_id: String(item.arena_id), visibility: value('visibility', input.visibility ?? item.visibility) });
+    if (state === 'published') {
+      const scores = await writer.storage.all(q('SELECT DISTINCT entry_id FROM assessment_scores WHERE assessment_id = ?', key));
+      for (const score of scores) writer.event('rank_changed', { entry_id: String(score.entry_id), arena_id: String(item.arena_id), visibility: value('visibility', input.visibility ?? item.visibility) });
+    }
   } else if (resource === 'private-fields' && key) {
     const permitted = setting(ports.env, 'PRIVATE_FIELDS', 'host-fit,docket-link,leverage-note').split(',');
     const field = value('slug', input.field);
