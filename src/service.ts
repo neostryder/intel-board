@@ -132,7 +132,7 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     if (Object.keys(input).some(key => !['part', 'body'].includes(key))) reject(422, 'Unexpected report part field');
     const part = value('integer', input.part);
     const text = value('report', input.body);
-    if (typeof part !== 'number' || part < 1 || part > 16 || typeof text !== 'string' || new TextEncoder().encode(text).length > 64_000) reject(422, 'A report part requires a valid index and up to 64,000 text bytes');
+    if (typeof part !== 'number' || part < 1 || part > 16 || typeof text !== 'string' || new TextEncoder().encode(text).length > 40_000) reject(422, 'A report part requires a valid index and up to 40,000 text bytes');
     writer.add(insert('run_report_chunks', { report_id: value('id', id), part, body: text }));
     writer.event('report_chunk_added', {}, { report_id: id, part });
     output = { id, part };

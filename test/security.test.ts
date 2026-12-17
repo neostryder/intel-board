@@ -16,6 +16,13 @@ it('exposes public read tools and a separate service-authenticated MCP ingress',
   expect((await f.request(servicePath, 'guest', 'POST', packet)).status).toBe(401);
   expect(await (await f.request(servicePath, 'seed', 'POST', packet)).text()).toContain('upsert_entry');
   expect(await (await f.request('/mcp', 'seed', 'POST', packet)).text()).not.toContain('upsert_entry');
+  const write = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'post_assessment', arguments: { assessment: { arena_id: id(111) } } } };
+  expect(await (await f.request(servicePath, 'reader', 'POST', write)).text()).toContain('Tool unavailable');
+  expect(await (await f.request(servicePath, 'seed', 'POST', write, key(''))).text()).toContain('Idempotency-Key is required');
+  const first = await f.request(servicePath, 'seed', 'POST', write, key('mcp-write'));
+  const text = await first.text();
+  expect(text).toContain('structuredContent');
+  expect(await (await f.request(servicePath, 'seed', 'POST', write, key('mcp-write'))).text()).toBe(text);
 });
 
 it('requires a same-origin POST before clearing browser state', async () => {

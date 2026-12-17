@@ -19,6 +19,7 @@
 - [service] Scoped intake clients can append dispositions and route picks to a destination.
 - [service] Sweep writes use bounded atomic chunks, keep repeat fingerprints intact, and support numbered report attachments.
 - [owner] Run closure and the ledger use recorded proposal attribution and reject late intake.
+- [owner] Closed reports can be withdrawn without editing their contents, and bulk decisions stay within the query budget.
 - [owner] Criteria and proposals support revisions. Historical rankings retain their criteria and ties.
 - [owner] Signal computation resumes from persisted cursors, and scheduled deliveries use durable claims and stable keys.
 - [signed_in] The activity ribbon matches watch triggers as soon as a visible event is written.

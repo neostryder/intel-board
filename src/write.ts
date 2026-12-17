@@ -78,6 +78,7 @@ export class Writer {
       [existing] = await this.storage.all(q('SELECT * FROM proposals WHERE entry_id = ? AND destination = ?', clean.entry_id, clean.destination));
     }
     if (id && !existing) reject(404, 'Record not found');
+    if (table === 'run_reports' && existing && this.scope.principal.role === 'ingest' && (await this.find('runs', 'id', existing.run_id as Value))?.status === 'closed') reject(409, 'The run is already closed');
     if (table === 'arena_criteria' && existing && (existing.active !== 1 || (clean.arena_id && clean.arena_id !== existing.arena_id))) reject(409, 'An active criterion belongs to its original arena');
     if (table === 'proposals' && existing && ['entry_id', 'destination'].some(key => Object.hasOwn(clean, key) && clean[key] !== existing[key])) reject(409, 'A proposal belongs to its original entry and destination');
     const ingest = this.scope.principal.role === 'ingest';
@@ -117,6 +118,7 @@ export class Writer {
     if (table === 'measurements' && !effective.measured_at) clean.measured_at = this.now;
     if (table === 'run_reports' && (typeof effective.body !== 'string' || (effective.parts != null && (Number(effective.parts) < 1 || Number(effective.parts) > 16 || effective.body !== '')))) reject(422, 'A report requires a body, or an empty body with between one and sixteen parts');
     if (table === 'runs') {
+      if (clean.number !== undefined && (typeof clean.number !== 'number' || clean.number < 1)) reject(422, 'A run number must be positive');
       if (!effective.started_at) clean.started_at = this.now;
       if (!effective.number) {
         const [row] = await this.storage.all(q('SELECT coalesce(max(number), 0) + 1 AS number FROM runs'));
@@ -133,14 +135,17 @@ export class Writer {
     if (existing && keys.includes('id')) {
       const fields = Object.keys(clean).filter(key => key !== 'id');
       const compared = ['visibility', 'kind', 'shape', 'entry_id', 'source_id', 'arena_id', 'series_id', 'run_id', 'parent_id', 'public_stub'];
-      const guard = this.scope.principal.role === 'ingest' && Object.hasOwn(existing, 'visibility') && fields.some(field => compared.includes(field));
+      const reportGuard = this.scope.principal.role === 'ingest' && table === 'run_reports';
+      const guard = this.scope.principal.role === 'ingest' && Object.hasOwn(existing, 'visibility') && (reportGuard || fields.some(field => compared.includes(field)));
       if (fields.length) {
         const assignments = fields.filter(field => !guard || field !== 'visibility');
         const checks = guard ? compared.filter(field => Object.hasOwn(existing, field)) : [];
         const setters = assignments.map(field => field + ' = ?');
         const values = assignments.map(field => clean[field]);
         if (guard) {
-          setters.push('visibility = CASE WHEN ' + checks.map(field => field + ' IS ?').join(' AND ') + ' THEN ? ELSE NULL END');
+          const causes = checks.map(field => field + ' IS ?');
+          if (reportGuard) causes.push("(SELECT status FROM runs WHERE id = run_reports.run_id) <> 'closed'");
+          setters.push('visibility = CASE WHEN ' + causes.join(' AND ') + ' THEN ? ELSE NULL END');
           values.push(...checks.map(field => existing[field] as Value), (Object.hasOwn(clean, 'visibility') ? clean.visibility : existing.visibility) as Value);
         }
         this.add(q('UPDATE ' + table + ' SET ' + setters.join(', ') + ' WHERE id = ?', ...values, recordId));
@@ -206,11 +211,19 @@ export class Writer {
   }
 
   disposition(input: Row) {
-    const clean = validate('dispositions', input, false);
-    const id = this.id();
-    this.add(insert('dispositions', { ...clean, id, decided_at: this.now, decided_by: this.scope.principal.actor ?? 'system' }));
-    this.event('disposition_changed', { entry_id: clean.entry_id });
-    return { id };
+    return this.dispositions([input])[0];
+  }
+
+  dispositions(inputs: Row[]) {
+    const rows = inputs.map(input => ({ ...validate('dispositions', input, false), id: this.id(), event_id: this.id() }));
+    const data = JSON.stringify(rows);
+    const actor = this.scope.principal.actor ?? 'system';
+    this.add(q(`INSERT INTO dispositions (id, entry_id, disposition, reason, decided_by, decided_at, trigger_at, trigger_kind)
+      SELECT value ->> 'id', value ->> 'entry_id', value ->> 'disposition', value ->> 'reason', ?, ?, value ->> 'trigger_at', value ->> 'trigger_kind'
+      FROM json_each(?) ORDER BY CAST(key AS INTEGER)`, actor, this.now, data));
+    this.add(q(`INSERT INTO events (id, kind, entry_id, actor, occurred_at, visibility)
+      SELECT value ->> 'event_id', 'disposition_changed', value ->> 'entry_id', ?, ?, 'owner' FROM json_each(?)`, actor, this.now, data));
+    return rows.map(row => ({ id: row.id }));
   }
 
   async assessment(input: Row) {

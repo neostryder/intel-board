@@ -92,7 +92,7 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   } else if (resource === 'dispositions') {
     const items = input.items ? array(input.items, 40).map(record) : [input];
     if (!items.length) reject(422, 'Select at least one entry');
-    result = { items: items.map(item => writer.disposition(item)) };
+    result = { items: writer.dispositions(items) };
   } else if (resource === 'triage' && key) {
     const entry = requireItem(await writer.find('entries', 'id', key));
     if (entry.stage !== 'candidate') reject(409, 'Only a candidate can be triaged');
@@ -125,6 +125,6 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     return reject(404, 'Owner route not found');
   }
   const saved = await writer.commit(result, input);
-  if (delivery) await deliverRouted(ports, delivery);
+  if (delivery) await deliverRouted(ports, delivery).catch(() => { /* The committed outbox can retry after a delivery error. */ });
   return saved;
 }

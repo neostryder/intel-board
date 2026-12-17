@@ -209,6 +209,29 @@ describe('visibility matrix', () => {
     expect(exported).not.toMatch(/CANARY_OWNER_MAIL|CANARY_OWNER_SERIES/);
   });
 
+  it('removes prepared rank activity from the private feed when the evidence becomes private', async () => {
+    const f = fixture();
+    const entry = id(1);
+    expect((await f.request('/api/v1/me/watches/' + entry, 'member', 'PUT', { triggers: ['rank'] })).status).toBe(200);
+    const run = await f.request('/api/v1/svc/assessments', 'seed', 'POST', {
+      arena_id: id(111), evidence_sources: [id(102)], visibility: 'public', scores: [
+        { entry_id: entry, criterion_id: id(1111), score: 8, rank: 2 },
+        { entry_id: id(9), criterion_id: id(1111), score: 9, rank: 1 },
+      ],
+    });
+    const assessment = await run.json() as { id: string };
+    expect((await f.request('/api/v1/owner/assessments/' + assessment.id, 'owner', 'PATCH', { status: 'published' })).status).toBe(200);
+    await signals(context(f.env));
+    const [hit] = await f.storage.all(f.q('SELECT w.event_id FROM watch_hits w JOIN events e ON e.id = w.event_id WHERE e.assessment_id = ? AND e.entry_id = ?', assessment.id, entry));
+    expect(hit).toBeDefined();
+    const issued = await (await f.request('/api/v1/me/feed-token', 'member', 'POST', {})).json() as { token: string };
+    const feed = '/api/v1/me/feed.atom?token=' + issued.token;
+    expect(await (await f.request(feed, 'fresh')).text()).toContain(String(hit.event_id));
+    expect((await f.request('/api/v1/owner/sources/' + id(102), 'owner', 'PATCH', { visibility: 'owner' })).status).toBe(200);
+    expect(await (await f.request(feed, 'fresh')).text()).not.toContain(String(hit.event_id));
+    expect(await (await f.request('/api/v1/feed')).text()).not.toContain(String(hit.event_id));
+  });
+
   it('isolates both users during updates, deletion attempts, and private feed rendering', async () => {
     const f = fixture();
     const entry = id(1);

@@ -230,18 +230,44 @@ describe('board workflows', () => {
 
   it('assembles report parts in order and preserves their visibility', async () => {
     const f = fixture();
-    const created = await f.request('/api/v1/svc/reports', 'seed', 'POST', { run_id: id(801), kind: 'raw', body: '', parts: 2 });
+    const created = await f.request('/api/v1/svc/reports', 'seed', 'POST', { run_id: id(801), kind: 'raw', body: '', parts: 6 });
     expect(created.status).toBe(200);
     const report = await created.json() as { id: string };
     const path = '/api/v1/svc/report-chunks/' + report.id;
     const read = '/api/v1/reports/' + report.id;
-    const second = 'CANARY_REPORT_CHUNK' + 'a'.repeat(60_000);
-    expect((await f.request(path, 'seed', 'POST', { part: 2, body: second })).status).toBe(200);
+    const last = 'CANARY_REPORT_CHUNK' + 'a'.repeat(39_000);
+    expect((await f.request(path, 'seed', 'POST', { part: 6, body: last })).status).toBe(200);
     expect((await f.request(read, 'owner')).status).toBe(404);
-    expect((await f.request(path, 'seed', 'POST', { part: 1, body: 'First' })).status).toBe(200);
-    expect(await f.get(read, 'owner')).toMatchObject({ body: 'First' + second });
+    const parts = Array.from({ length: 5 }, (_, index) => String(index + 1).repeat(40_000));
+    for (const [index, body] of parts.entries()) expect((await f.request(path, 'seed', 'POST', { part: index + 1, body })).status).toBe(200);
+    expect(await f.get(read, 'owner')).toMatchObject({ body: parts.join('') + last });
     expect((await f.request(read)).status).toBe(404);
     expect(await (await f.request('/api/v1/svc/export?tier=public', 'backup')).text()).not.toContain('CANARY_REPORT_CHUNK');
+  });
+
+  it('allows a human owner to withdraw a closed report without changing its contents', async () => {
+    const f = fixture();
+    const run = await (await f.request('/api/v1/svc/runs', 'seed', 'POST', { kind: 'intake' })).json() as { id: string };
+    const report = await (await f.request('/api/v1/svc/reports', 'seed', 'POST', { run_id: run.id, kind: 'report', body: 'Sample report', visibility: 'public' })).json() as { id: string };
+    expect((await f.request('/api/v1/svc/runs/' + run.id, 'seed', 'PATCH', { status: 'closed' })).status).toBe(200);
+    expect((await f.request('/api/v1/svc/reports/' + report.id, 'seed', 'PATCH', { visibility: 'owner' })).status).toBe(409);
+    const owner = '/api/v1/owner/run_reports/' + report.id;
+    expect((await f.request(owner, 'owner', 'PATCH', { body: 'Revised report' })).status).toBe(409);
+    expect((await f.request(owner, 'owner', 'PATCH', { visibility: 'owner' })).status).toBe(200);
+    expect((await f.request('/api/v1/reports/' + report.id)).status).toBe(404);
+    expect(await f.get(owner, 'owner')).toMatchObject({ body: 'Sample report', visibility: 'owner' });
+    expect((await f.request(owner, 'owner', 'PATCH', { visibility: 'public' })).status).toBe(409);
+  });
+
+  it('writes an owner bulk decision within the Free statement budget', async () => {
+    const f = fixture();
+    const all = f.storage.all;
+    let statements = 0;
+    f.storage.all = async query => { statements++; return all(query); };
+    const items = Array.from({ length: 40 }, () => ({ entry_id: id(15), disposition: 'deferred' }));
+    expect((await f.request('/api/v1/owner/dispositions', 'owner', 'POST', { items })).status).toBe(200);
+    expect(statements).toBeLessThanOrEqual(50);
+    expect(await f.storage.all(f.q("SELECT count(*) AS total FROM dispositions WHERE entry_id = ? AND disposition = 'deferred'", id(15)))).toEqual([{ total: 40 }]);
   });
 
   it('attributes routed proposals and independent fact writes to their actual runs', async () => {
@@ -394,7 +420,7 @@ describe('board workflows', () => {
   it('compares current-run candidates and reserves supersession edges for the owner action', async () => {
     const f = fixture();
     const candidate = { kind: 'model', vendor: 'Morrow Vale', family: 'Amber Loom', run_id: id(801) };
-    for (const version of ['2.0-rc.1', '3.0']) {
+    for (const version of ['2.1-rc.1', '3.0']) {
       const response = await f.request('/api/v1/svc/entries', 'seed', 'POST', { ...candidate, version, slug: 'candidate-' + version[0], name: 'Sample family ' + version });
       expect(response.status).toBe(200);
     }
@@ -403,6 +429,18 @@ describe('board workflows', () => {
     const items = (await f.get('/api/v1/svc/supersession-candidates?run_id=' + id(801), 'seed')).items;
     expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ newer: newer.id, older: id(1), basis: 'family_version' })]));
     expect(items).not.toEqual(expect.arrayContaining([expect.objectContaining({ newer: prerelease.id, older: id(1) })]));
+    expect((await f.request('/api/v1/svc/entries/' + newer.id, 'seed', 'PATCH', { memory_gb: 1 })).status).toBe(200);
+    expect((await f.request('/api/v1/svc/members', 'seed', 'POST', { arena_id: id(111), entry_id: newer.id })).status).toBe(200);
+    const assessment = await f.request('/api/v1/svc/assessments', 'seed', 'POST', { arena_id: id(111), scores: [
+      { entry_id: newer.id, criterion_id: id(1111), score: 9, rank: 1 },
+      { entry_id: id(9), criterion_id: id(1111), score: 8, rank: 2 },
+    ] });
+    expect(assessment.status).toBe(200);
+    const ranking = await assessment.json() as { id: string };
+    expect((await f.request('/api/v1/owner/assessments/' + ranking.id, 'owner', 'PATCH', { status: 'published' })).status).toBe(200);
+    expect(await f.get('/api/v1/svc/supersession-candidates?run_id=' + id(801), 'seed')).toMatchObject({ items: expect.arrayContaining([
+      expect.objectContaining({ newer: newer.id, older: id(9), basis: 'arena_footprint' }),
+    ]) });
     expect((await f.request('/api/v1/svc/entries/' + id(1), 'seed', 'PATCH', { superseded_by: id(16) })).status).toBe(422);
     expect((await f.request('/api/v1/owner/supersede/' + id(1), 'owner', 'POST', { newer: id(16) })).status).toBe(409);
   });

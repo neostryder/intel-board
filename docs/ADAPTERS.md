@@ -38,6 +38,8 @@ ports.clock.register('project-clock', () => ({
 
 The same pattern applies to the other ports. Supply a factory with the target interface. For example, a scanner factory returns an object whose `scan` method returns `{ verdict: 'clear', score: 0 }` for a clean fixture. A storage factory exposes an atomic `batch` and returns plain records from `all`. An identity factory returns a verified principal or null. A transport factory can wrap a library with known proxy behavior. The [adapter tests](../test/adapters.test.ts) show stubs for an HTTP transport, D1 storage, and a fixed clock.
 
+An alternative SQL adapter implements `Storage.all` and `Storage.batch` and supplies equivalent migrations. The default queries use SQLite features including JSON table functions, FTS5, and triggers. `src/signal-queries.ts` defines the set-based signal queries without depending on the D1 binding. An adapter for another SQL dialect must preserve those query results and the transaction guards.
+
 ## Configure CLI adapters
 
 Flags override environment variables such as `INTEL_ORIGIN`, then the per-user JSON config, then defaults. `INTEL_CONFIG` or `--config` selects another file. Linux uses the XDG config directory, macOS uses Library/Application Support, and Windows uses AppData. The file path is `intel/config.json` under that directory.
