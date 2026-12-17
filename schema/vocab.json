@@ -1,0 +1,185 @@
+{
+  "kind": [
+    "model",
+    "tool",
+    "service",
+    "repo",
+    "hardware",
+    "technique",
+    "design_pattern",
+    "concept",
+    "paper",
+    "release",
+    "price_change"
+  ],
+  "hosting": [
+    "local",
+    "hosted",
+    "hybrid",
+    "n/a"
+  ],
+  "license_class": [
+    "open",
+    "weights-open",
+    "source-available",
+    "proprietary",
+    "n/a"
+  ],
+  "maturity": [
+    "experimental",
+    "emerging",
+    "stable",
+    "mature",
+    "fading"
+  ],
+  "cost_class": [
+    "free",
+    "low",
+    "medium",
+    "high",
+    "n/a"
+  ],
+  "ring": [
+    "adopt",
+    "trial",
+    "assess",
+    "watch",
+    "hold"
+  ],
+  "house_status": [
+    "new",
+    "reviewing",
+    "adopted",
+    "implemented",
+    "rejected",
+    "superseded",
+    "deferred"
+  ],
+  "visibility": [
+    "public",
+    "signed_in",
+    "owner"
+  ],
+  "stage": [
+    "candidate",
+    "tracked",
+    "archived"
+  ],
+  "verification": [
+    "verified",
+    "vendor_claim",
+    "unverified"
+  ],
+  "source_kind": [
+    "video",
+    "article",
+    "email",
+    "repo",
+    "paper",
+    "post",
+    "digest",
+    "conversation",
+    "other"
+  ],
+  "stance": [
+    "positive",
+    "neutral",
+    "negative",
+    "claim"
+  ],
+  "lens": [
+    "general",
+    "stack"
+  ],
+  "assessment_status": [
+    "draft",
+    "published"
+  ],
+  "state": [
+    "unseen",
+    "reviewed",
+    "implemented",
+    "rejected",
+    "superseded"
+  ],
+  "trigger": [
+    "status",
+    "ring",
+    "version",
+    "rank",
+    "new_source",
+    "recheck"
+  ],
+  "submission_state": [
+    "queued",
+    "flagged",
+    "awaiting_approval",
+    "approved",
+    "declined",
+    "assessed"
+  ],
+  "run_kind": [
+    "intake",
+    "sweep",
+    "dream",
+    "exchange",
+    "conversation",
+    "submission"
+  ],
+  "run_status": [
+    "open",
+    "partial",
+    "closed",
+    "watching"
+  ],
+  "effort": [
+    "small",
+    "medium",
+    "large"
+  ],
+  "proposal": [
+    "add_to_catalog",
+    "add_provider",
+    "install_skill",
+    "build_feature",
+    "upgrade",
+    "watch",
+    "other"
+  ],
+  "disposition": [
+    "picked",
+    "deferred",
+    "watching",
+    "declined",
+    "done"
+  ],
+  "fit_tier": [
+    "runs_now",
+    "runs_with_tricks",
+    "aspirational"
+  ],
+  "basis": [
+    "estimated",
+    "measured"
+  ],
+  "trick_status": [
+    "candidate",
+    "measured",
+    "adopted",
+    "rejected"
+  ],
+  "reach_state": [
+    "reached",
+    "partial",
+    "unreached",
+    "blocked"
+  ],
+  "modality": [
+    "text",
+    "image",
+    "audio",
+    "video",
+    "multimodal",
+    "embedding"
+  ]
+}

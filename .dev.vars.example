@@ -1,0 +1,6 @@
+LOCAL_DEV=true
+IDENTITY=dev-header
+HUMAN_CHECK=none
+HUMAN_COOKIE_SECRET=local-example-secret-change-before-use
+OWNER_EMAILS=owner@example.com
+SERVICE_TOKENS={"seed":"ingest","backup":"exporter","reader":"reader"}

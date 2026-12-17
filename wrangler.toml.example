@@ -1,0 +1,30 @@
+name = "intel"
+main = "src/worker.ts"
+compatibility_date = "2026-12-17"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "intel"
+database_id = "<your-database-id>"
+migrations_dir = "migrations"
+
+[vars]
+SITE_NAME = "Intel"
+SITE_ORIGIN = "https://example.com"
+ACCESS_TEAM_DOMAIN = "team.example"
+ACCESS_AUDS = "<sign-in-audience>,<owner-audience>,<service-audience>"
+OWNER_EMAILS = "owner@example.com"
+SERVICE_TOKENS = '{"intake":"ingest","backup":"exporter","reader":"reader"}'
+HUMAN_CHECK = "turnstile"
+TURNSTILE_SITE_KEY = "<site-key>"
+HUMAN_TTL_HOURS = "12"
+DAILY_SUBMISSION_CAP = "5"
+
+[triggers]
+crons = ["0 8 * * *"]
