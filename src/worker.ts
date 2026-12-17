@@ -1,4 +1,6 @@
 import { accountRoute, atom } from './account';
+import { discovery } from './discovery';
+import { mcp } from './mcp';
 import { serviceExport } from './export';
 import { context, gate } from './gate';
 import { signals } from './signals';
@@ -16,6 +18,11 @@ export async function route(scope: RequestScope): Promise<Response> {
   const reader = new Reader(ports.storage, principal);
   try {
     if (url.pathname === '/api/v1/me/feed.atom' && read && !scope.meta) return await atom(scope);
+    if (url.pathname === '/mcp') return await mcp(scope);
+    if (read && !url.pathname.startsWith('/api/')) {
+      const document = await discovery(scope, reader);
+      if (document) return document;
+    }
     if (scope.meta) reject(404, 'Route not found');
     if (url.pathname.startsWith('/api/v1/')) {
       const path = url.pathname.slice('/api/v1/'.length).split('/').filter(Boolean).map(decodeURIComponent);

@@ -8,7 +8,7 @@ function roleMap(env: Env): Record<string, Role> {
 
 const service = (env: Env, actor: string): Principal | null => {
   const role = roleMap(env)[actor];
-  return ['ingest', 'reader', 'exporter'].includes(role) ? { tier: 'owner', role, actor } : null;
+  return ['ingest', 'reader', 'exporter'].includes(role) ? { tier: role === 'ingest' || role === 'exporter' ? 'owner' : 'signed_in', role, actor } : null;
 };
 
 async function user(env: Env, subject: string, email: string): Promise<Principal> {
