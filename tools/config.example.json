@@ -1,0 +1,9 @@
+{
+  "origin": "https://example.com",
+  "target": "<your-path>",
+  "tier": "public",
+  "credential": "environment",
+  "transport": "fetch",
+  "process": "child",
+  "notifier": "none"
+}

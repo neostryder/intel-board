@@ -1,0 +1,665 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Intel export",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "tier",
+    "entries",
+    "sources",
+    "sightings",
+    "arenas",
+    "supersessions",
+    "events",
+    "contradictions"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "tier": {
+      "enum": [
+        "public",
+        "owner"
+      ]
+    },
+    "entries": {
+      "$ref": "#/$defs/entries"
+    },
+    "sources": {
+      "$ref": "#/$defs/sources"
+    },
+    "sightings": {
+      "$ref": "#/$defs/sightings"
+    },
+    "arenas": {
+      "$ref": "#/$defs/arenas"
+    },
+    "supersessions": {
+      "$ref": "#/$defs/supersessions"
+    },
+    "events": {
+      "$ref": "#/$defs/events"
+    },
+    "contradictions": {
+      "$ref": "#/$defs/contradictions"
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "run_sources": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "run_entries": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "run_reports": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "seen": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "entry_needs": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "leverage": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "external_refs": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "dispositions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "host_profiles": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "fit_assessments": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "tricks": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "measurements": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "unlocks": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "duplicate_suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tier": {
+            "const": "public"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "workflow"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "workflow"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "entry_id",
+          "key",
+          "value",
+          "source_id",
+          "verification",
+          "visibility"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "entry_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verification": {
+            "enum": [
+              "verified",
+              "vendor_claim",
+              "unverified"
+            ]
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          }
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "kind",
+          "summary",
+          "body_md",
+          "visibility",
+          "stage",
+          "ring",
+          "tags",
+          "facts",
+          "links"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "body_md": {
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          },
+          "stage": {
+            "enum": [
+              "candidate",
+              "tracked",
+              "archived"
+            ]
+          },
+          "ring": {
+            "enum": [
+              "adopt",
+              "trial",
+              "assess",
+              "watch",
+              "hold"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "facts": {
+            "$ref": "#/$defs/facts"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "entry_id",
+                "kind",
+                "url"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                },
+                "entry_id": {
+                  "type": "string",
+                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "summary",
+          "visibility"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          }
+        }
+      }
+    },
+    "sightings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "entry_id",
+          "source_id",
+          "seen_at",
+          "locator",
+          "stance",
+          "visibility"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "entry_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "source_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "seen_at": {
+            "type": "string"
+          },
+          "locator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stance": {
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          }
+        }
+      }
+    },
+    "scores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "criterion_id",
+          "score",
+          "rank"
+        ],
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "criterion_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "arena_id",
+          "status",
+          "visibility",
+          "run_at",
+          "scores",
+          "evidence_entries",
+          "evidence_sources"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "arena_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "published"
+            ]
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          },
+          "run_at": {
+            "type": "string"
+          },
+          "scores": {
+            "$ref": "#/$defs/scores"
+          },
+          "evidence_entries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            }
+          },
+          "evidence_sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            }
+          }
+        }
+      }
+    },
+    "arenas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "visibility",
+          "criteria",
+          "members",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "weight"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "weight": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            }
+          },
+          "history": {
+            "$ref": "#/$defs/history"
+          }
+        }
+      }
+    },
+    "supersessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "older",
+          "newer",
+          "decided_at"
+        ],
+        "properties": {
+          "older": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "newer": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "decided_at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "occurred_at",
+          "visibility"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "signed_in",
+              "owner"
+            ]
+          }
+        }
+      }
+    },
+    "contradictions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "fact_key",
+          "fact_a",
+          "fact_b"
+        ],
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "fact_key": {
+            "type": "string"
+          },
+          "fact_a": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "fact_b": {
+            "type": "string",
+            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          }
+        }
+      }
+    }
+  }
+}

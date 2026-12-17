@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { client, config } from './runtime.mjs';
+
+function csv(text) {
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === '"') {
+      if (quoted && text[index + 1] === '"') { cell += '"'; index++; }
+      else quoted = !quoted;
+    } else if (!quoted && [',', '\n'].includes(char)) {
+      row.push(cell);
+      cell = '';
+      if (char === '\n') { rows.push(row); row = []; }
+    } else if (char !== '\r' || quoted) cell += char;
+  }
+  if (quoted) throw new Error('Unclosed CSV field');
+  if (cell || row.length) rows.push([...row, cell]);
+  const headers = rows.shift() ?? [];
+  const grouped = new Map();
+  for (const fields of rows.filter(fields => fields.some(Boolean))) {
+    const record = Object.fromEntries(headers.map((name, index) => [name, fields[index] || undefined]));
+    const number = Number(record.run_number);
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid run number');
+    if (!grouped.has(number)) grouped.set(number, { number, kind: record.run_kind || 'intake', summary: record.run_summary, entries: [] });
+    grouped.get(number).entries.push({ slug: record.slug, name: record.name, summary: record.summary, kind: record.kind || 'tool', fingerprint: record.fingerprint });
+  }
+  return { runs: [...grouped.values()] };
+}
+
+try {
+  const settings = await config(['origin', 'input', 'client-id', 'credential', 'transport', 'process', 'dev-service']);
+  const raw = await readFile(settings.input, 'utf8');
+  const data = settings.input.toLowerCase().endsWith('.csv') ? csv(raw) : JSON.parse(raw);
+  const fetch = await client(settings);
+  const key = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  for (const { entries = [], ...run } of data.runs) {
+    const input = { ...run, status: 'open' };
+    const stored = await fetch('runs', input, key(input));
+    for (let offset = 0; offset < entries.length; offset += 40) {
+      const batch = { run_id: stored.id, entries: entries.slice(offset, offset + 40).map(row => ({ ...row, visibility: 'owner', stage: 'candidate', fingerprint: row.fingerprint || key(row.slug) })) };
+      await fetch('batch', batch, key(batch));
+    }
+  }
+  process.stdout.write('The ledger import completed.\n');
+} catch {
+  process.stderr.write('The ledger import failed. Check the file format and service settings.\n');
+  process.exitCode = 1;
+}

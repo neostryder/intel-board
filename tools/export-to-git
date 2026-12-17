@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { client, config, select } from './runtime.mjs';
+
+try {
+  const settings = await config(['origin', 'target', 'tier', 'git-name', 'git-email', 'client-id', 'credential', 'transport', 'process', 'dev-service', 'notifier'], { tier: 'public' });
+  if (!settings.target || !['public', 'owner'].includes(settings.tier)) throw new Error('A target and valid tier are required');
+  if (!settings['git-name'] || !settings['git-email']) throw new Error('Commit identity is required');
+  const fetch = await client(settings);
+  const data = await fetch('export?tier=' + settings.tier);
+  if (data.tier !== settings.tier || data.version !== 1 || !Array.isArray(data.entries) || (settings.tier === 'public' && data.workflow)) throw new Error('Unexpected export');
+  const root = resolve(settings.target);
+  const git = args => select('process', settings.process)('git', args, root);
+  if (await git(['status', '--porcelain'])) throw new Error('The export repository must have a clean working tree');
+  const previous = await readFile(join(root, 'index.json'), 'utf8').then(JSON.parse).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  });
+  const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const folder = join(root, 'entries');
+  await mkdir(folder, { recursive: true });
+  if (!(await lstat(folder)).isDirectory()) throw new Error('The entries path must be a directory');
+  const save = async (path, value) => {
+    const stat = await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (stat && !stat.isFile()) throw new Error('An export path is not a regular file');
+    await writeFile(path, JSON.stringify(value, null, 2) + '\n');
+  };
+  const index = data.entries.map(({ id, slug, name }) => {
+    if (!slugPattern.test(slug)) throw new Error('Invalid entry slug');
+    return { id, slug, name };
+  });
+  for (const entry of data.entries) await save(join(folder, entry.slug + '.json'), entry);
+  for (const row of previous) {
+    if (slugPattern.test(row.slug) && !index.some(item => item.slug === row.slug)) await unlink(join(folder, row.slug + '.json'));
+  }
+  await save(join(root, 'index.json'), index);
+  await save(join(root, 'export.json'), data);
+  await git(['add', '-A', '--', 'entries', 'index.json', 'export.json']);
+  if (await git(['diff', '--cached', '--name-only'])) {
+    await git(['-c', 'user.name=' + settings['git-name'], '-c', 'user.email=' + settings['git-email'], 'commit', '-m', 'Update Intel export']);
+    process.stdout.write('The export changed and was committed.\n');
+  } else process.stdout.write('The export is current.\n');
+  await select('notifier', settings.notifier)(settings, { kind: 'export_completed', tier: data.tier, entries: data.entries.length });
+} catch (error) {
+  process.stderr.write((error.message.startsWith('The service returned HTTP') ? error.message : 'The export failed. Check the export settings and target repository.') + '\n');
+  process.exitCode = 1;
+}

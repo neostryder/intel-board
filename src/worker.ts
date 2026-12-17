@@ -1,4 +1,5 @@
 import { accountRoute, atom } from './account';
+import { serviceExport } from './export';
 import { gate } from './gate';
 import type { RequestScope } from './gate';
 import { errorResponse, json, reject } from './http';
@@ -20,7 +21,7 @@ export async function route(scope: RequestScope): Promise<Response> {
       const [group, resource, key] = path;
       let output: unknown;
       if (group === 'svc' && path.length <= 3 && resource) {
-        if (read && !key) output = await serviceRead(scope, resource);
+        if (read && !key) output = resource === 'export' ? await serviceExport(scope) : await serviceRead(scope, resource);
         else if (['POST', 'PATCH', 'PUT'].includes(request.method)) output = await serviceWrite(scope, resource, key);
         else reject(405, 'Method is not supported');
       } else if (group === 'me' && path.length <= 3) {
