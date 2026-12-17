@@ -1,0 +1,38 @@
+@font-face { font-family: Cormorant Garamond; src: url("/fonts/cormorant-garamond-latin-600-italic.woff2") format("woff2"); font-weight: 600; font-style: italic; font-display: swap; }
+@font-face { font-family: Cormorant Garamond; src: url("/fonts/cormorant-garamond-latin-700-italic.woff2") format("woff2"); font-weight: 700; font-style: italic; font-display: swap; }
+@font-face { font-family: Alegreya Sans; src: url("/fonts/alegreya-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Alegreya Sans; src: url("/fonts/alegreya-sans-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: Alegreya Sans; src: url("/fonts/alegreya-sans-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: IBM Plex Mono; src: url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: IBM Plex Mono; src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+:root {
+  --body: "Alegreya Sans", system-ui, sans-serif;
+  --serif: "Cormorant Garamond", Georgia, serif;
+  --display: var(--serif);
+  --display-style: italic;
+  --mono: "IBM Plex Mono", monospace;
+  --radius: 4px;
+  --chip-radius: 3px;
+  --content-width: 90rem;
+}
+:root[data-display="sans"] { --display: var(--body); --display-style: normal; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #150f0a; --panel: #1f1812; --line: #4d3c27; --fg: #f2e7d1; --muted: #bdad8d;
+  --accent: #e0ac48; --accent-2: #d98a9a; --accent-fill: #e0ac48; --on-fill: #1b1206;
+  --ok: #7fc08a; --warn: #e0ac48; --bad: #e8727a; --shadow: #0a0705aa;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #efe3c8; --panel: #f8eed9; --line: #c7b48a; --fg: #2b2116; --muted: #665437;
+  --accent: #8a5708; --accent-2: #9a3d52; --accent-fill: #8a5708; --on-fill: #fbf3e0;
+  --ok: #286937; --warn: #8a5708; --bad: #a8323a; --shadow: #47301942;
+}
+:root {
+  --chosen-accent: var(--custom-accent, var(--accent));
+  --control-line: color-mix(in srgb, var(--muted) 65%, var(--line));
+  --wash: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  --vignette: radial-gradient(ellipse at top, var(--wash), transparent 65%);
+  --grain: repeating-radial-gradient(ellipse at 30% 60%, transparent 0 2px, var(--line) 2px 3px, transparent 3px 632px);
+}
