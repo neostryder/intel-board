@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { accessIdentity, devIdentity, humanSession, nextPath } from '../src/auth';
+import { fixedClock, base64url } from '../src/ports';
+
+const origin = 'https://example.com';
+const clock = fixedClock(new Date('2026-01-01T00:00:00Z'));
+const env = { ACCESS_TEAM_DOMAIN: 'team.example', ACCESS_AUDS: 'board', SERVICE_TOKENS: '{"worker":"ingest"}', OWNER_EMAILS: 'owner@example.com' };
+
+describe('identity and human access', () => {
+  it('verifies signed claims, rejects invalid claims, and maps the service role', async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    const key = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'key' };
+    let fetches = 0;
+    const identity = accessIdentity(env, clock, { async fetch() { fetches++; return Response.json({ keys: [key] }); } });
+    const encode = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)));
+    async function request(claims: Record<string, unknown>, tamper = false) {
+      const token = encode({ alg: 'RS256', kid: 'key' }) + '.' + encode({
+        iss: 'https://team.example', aud: ['board'], exp: clock.now().valueOf() / 1000 + 600, ...claims,
+      });
+      const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(token)));
+      if (tamper) signature[0] ^= 1;
+      return identity.authenticate(new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token + '.' + base64url(signature) } }));
+    }
+    expect(await request({ sub: 'person', email: 'owner@example.com' })).toMatchObject({ tier: 'owner' });
+    expect(await request({ sub: 'person', email: 'member@example.com' })).toMatchObject({ tier: 'signed_in' });
+    expect(await request({ common_name: 'worker' })).toMatchObject({ role: 'ingest' });
+    expect(await request({ common_name: 'unknown' })).toBeNull();
+    expect(await request({ common_name: 'worker', aud: 'elsewhere' })).toBeNull();
+    expect(await request({ common_name: 'worker', exp: 0 })).toBeNull();
+    expect(await request({ common_name: 'worker', nbf: 2e9 })).toBeNull();
+    expect(await request({ common_name: 'worker' }, true)).toBeNull();
+    expect(fetches).toBe(1);
+  });
+
+  it('restricts local credentials and redirect paths', async () => {
+    expect(() => devIdentity({})).toThrow();
+    const identity = devIdentity({ ...env, LOCAL_DEV: 'true' });
+    expect(await identity.authenticate(new Request(origin, { headers: { 'X-Intel-Dev-Service': 'worker' } }))).toBeNull();
+    for (const target of ['//example.net', '/\\example.net', 'https://example.net', '/\n/example.net']) expect(nextPath(target, new Request(origin))).toBe('/');
+    expect(nextPath('/e/sample?x=1', new Request(origin))).toBe('/e/sample?x=1');
+  });
+
+  it('verifies, rotates, and expires session cookies', async () => {
+    const config = { HUMAN_COOKIE_SECRET: 'local-fixture-secret-for-tests' };
+    const start = new Request(origin);
+    expect((await humanSession(start, config, clock)).valid).toBe(false);
+    const { cookie } = await humanSession(start, config, clock, true);
+    expect(cookie).toContain('HttpOnly; Secure; SameSite=Lax');
+    const withCookie = new Request(origin, { headers: { Cookie: cookie.split(';')[0] } });
+    expect(await humanSession(withCookie, config, clock)).toEqual({ valid: true, cookie: '' });
+    const later = fixedClock(new Date('2026-01-01T07:00:00Z'));
+    expect((await humanSession(withCookie, config, later)).cookie).toContain('intel_human=');
+    expect((await humanSession(withCookie, config, fixedClock(new Date('2026-01-01T12:00:00Z')))).valid).toBe(false);
+  });
+});
