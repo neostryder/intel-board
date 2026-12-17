@@ -10,7 +10,7 @@ Intel is a technology and idea tracker. It records entries, sources, evidence, a
 - Signed-in users can maintain personal states, notes, watches, and a private Atom feed.
 - Owners can review submissions, triage candidates, maintain run ledgers, link needs, route proposals, and record hardware fit.
 - Intake clients use scoped service APIs, MCP tools, and versioned JSON exports. The public export contains only public records.
-- The UI offers keyboard search, light and dark themes, two panel styles, reduced motion, and local fonts.
+- The UI offers keyboard search and shortcuts, light and dark themes, Simple and Decorative styles with separate effect switches, accent presets, reduced motion, a print layout for dossiers, and local fonts.
 
 ## Local quick start
 
