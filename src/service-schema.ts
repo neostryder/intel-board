@@ -3,7 +3,7 @@ import { reject } from './http';
 import type { Row } from './ports';
 
 type Schema = {
-  $ref?: string; type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean;
+  $ref?: string; type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean | Schema;
   enum?: unknown[]; const?: unknown; anyOf?: Schema[]; items?: Schema; maxItems?: number; minItems?: number;
   maxLength?: number; minLength?: number; pattern?: string; format?: string; minimum?: number; maximum?: number;
 };
@@ -43,9 +43,10 @@ function satisfies(input: unknown, schema: Schema, partial = false): boolean {
   if (type === 'object') {
     const row = input as Row;
     const properties = schema.properties ?? {};
+    const additional = schema.additionalProperties;
     if (!partial && schema.required?.some(key => !Object.hasOwn(row, key))) return false;
     return Object.entries(row).every(([key, value]) => Object.hasOwn(properties, key)
-      ? satisfies(value, properties[key], partial) : schema.additionalProperties !== false);
+      ? satisfies(value, properties[key], partial) : typeof additional === 'object' ? satisfies(value, additional, partial) : additional !== false);
   }
   return true;
 }

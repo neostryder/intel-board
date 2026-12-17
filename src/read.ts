@@ -89,7 +89,7 @@ export class Reader {
 
   async entryLabels(ids: string[]) {
     if (!ids.length) return [];
-    return this.storage.all(q(`SELECT e.id, e.name, e.slug FROM (SELECT DISTINCT value FROM json_each(?)) keys
+    return this.storage.all(q(`SELECT e.id, e.name, e.slug, e.ring FROM (SELECT DISTINCT value FROM json_each(?)) keys
       CROSS JOIN entries e ON e.id = keys.value WHERE ${entryAt(this.principal.tier, 'e')}`, JSON.stringify(ids)));
   }
 
@@ -121,10 +121,11 @@ export class Reader {
     return this.storage.all(q(`SELECT ${columns} FROM ${resource} item WHERE ${condition} AND ${visibility} ORDER BY slug`, ...(key ? [key] : [])));
   }
 
-  sightingSelect(filter = q('1')) {
+  sightingSelect(filter = q('1'), entryLabels = false) {
     const tier = this.principal.tier;
+    const labels = entryLabels ? ', e.summary AS entry_summary, e.ring AS entry_ring' : '';
     return q(`SELECT s.id, s.source_id, s.entry_id, s.seen_at, s.locator, s.paraphrase, s.stance, s.visibility,
-      src.title AS source_title, e.slug AS entry_slug, e.name AS entry_name
+      src.title AS source_title, e.slug AS entry_slug, e.name AS entry_name${labels}
       FROM sightings s CROSS JOIN entries e ON e.id = s.entry_id CROSS JOIN sources src ON src.id = s.source_id
       WHERE (${filter.sql}) AND ${atTier(tier, 's')} AND ${entryAt(tier, 'e')} AND ${sourceAt(tier, 'src')}`, ...filter.values);
   }
@@ -138,7 +139,7 @@ export class Reader {
     const tier = this.principal.tier;
     const ids = idsOf(rows.filter(row => row.allowed));
     const [sightings, series, links, rates] = await Promise.all([
-      this.storage.all(this.sightingSelect(q('s.source_id ' + inIds, ids))),
+      this.storage.all(this.sightingSelect(q('s.source_id ' + inIds, ids), entryLabels)),
       this.storage.all(q(`SELECT sr.*, rates.hit_${tier} AS hit_rate FROM source_series sr
         LEFT JOIN series_signals rates ON rates.series_id = sr.id
         WHERE sr.id IN (SELECT series_id FROM sources WHERE id ${inIds}) AND ${atTier(tier, 'sr')}`, ids)),
@@ -155,7 +156,7 @@ export class Reader {
       hit_rate: ratesBySource.get(row.id) ?? null,
       links: linksBySource.get(row.id) ?? [],
       sightings: (sightingsBySource.get(row.id) ?? []).map(item => ({
-        ...this.sightings([item])[0], ...(entryLabels ? expose(item, 'entry_slug entry_name') : {}),
+        ...this.sightings([item])[0], ...(entryLabels ? expose(item, 'entry_slug entry_name entry_summary entry_ring') : {}),
       })),
     } : { id: row.id, kind: 'other', title: 'Private source', summary: row.public_stub, visibility: 'public', is_stub: true, sightings: [] });
   }
@@ -319,10 +320,11 @@ export class Reader {
     return this.reportRows(await this.storage.all(q(query.sql + ' ORDER BY r.id', ...query.values)), includeRun);
   }
 
-  private workflowSelect(table: WorkflowTable, filter = q('1')) {
+  private workflowSelect(table: WorkflowTable, filter = q('1'), paged = false) {
     if (table === 'run_reports') return this.reportSelect(filter);
     if (table === 'runs') return q(`SELECT r.*,
       (SELECT count(*) FROM proposal_runs WHERE run_id = r.id) AS proposals_routed,
+      ${paged ? '(SELECT count(*) FROM run_entries WHERE run_id = r.id) AS entry_count,' : ''}
       (SELECT count(*) FROM run_sources WHERE run_id = r.id) AS source_count FROM runs r WHERE ${filter.sql}`, ...filter.values);
     return q('SELECT r.* FROM ' + table + ' r WHERE ' + filter.sql, ...filter.values);
   }
@@ -337,7 +339,7 @@ export class Reader {
     if (this.principal.tier !== 'owner' || !workflowTables.includes(table)) return { items: [], total: 0, next_cursor: null };
     const keys = workflowKeys[table];
     const keyColumns = keys ?? ['id'];
-    const page = await readPage(this.storage, url, this.workflowSelect(table, filter), keyColumns.map(column => ({ column })), keyColumns, Boolean(keys));
+    const page = await readPage(this.storage, url, this.workflowSelect(table, filter, true), keyColumns.map(column => ({ column })), keyColumns, Boolean(keys));
     return { ...page, items: page.items.map(row => keys ? { ...row, key: compositeKey(row, keys) } : row) };
   }
 
@@ -387,13 +389,19 @@ export class Reader {
     return this.storage.all(q('SELECT id, number, status FROM runs WHERE number = ?', number));
   }
 
-  async personal(table: PersonalTable, url: URL) {
+  async personal(table: PersonalTable, url: URL, key?: string) {
     const { user, tier } = this.principal;
     if (!user || !personalTables.includes(table)) return { items: [], total: 0, next_cursor: null };
     const linked = table !== 'submissions' && table !== 'saved_presets';
-    const select = linked ? q(`SELECT p.*, e.name AS entry_name, e.slug AS entry_slug FROM ${table} p
-      CROSS JOIN entries e ON e.id = p.entry_id WHERE p.user_id = ? AND ${entryAt(tier, 'e')}`, user) :
-      q('SELECT * FROM ' + table + ' WHERE user_id = ?', user);
+    const filters = [q('p.user_id = ?', user)];
+    const entry = url.searchParams.get('entry');
+    const state = url.searchParams.get('state');
+    if (linked && entry) filters.push(q('p.entry_id = ?', entry));
+    if (table === 'submissions' && key) filters.push(q('p.id = ?', key));
+    if (table === 'submissions' && state) filters.push(q('p.state = ?', state));
+    const source = linked ? `SELECT p.*, e.name AS entry_name, e.slug AS entry_slug FROM ${table} p
+      CROSS JOIN entries e ON e.id = p.entry_id WHERE ${entryAt(tier, 'e')} AND ` : 'SELECT p.* FROM ' + table + ' p WHERE ';
+    const select = q(source + filters.map(filter => filter.sql).join(' AND '), ...filters.flatMap(filter => filter.values));
     const column = linked ? 'entry_id' : 'id';
     const result = await readPage(this.storage, url, select, [{ column }], [column]);
     const targetIds = table === 'submissions' ? result.items.flatMap(row => typeof row.resulting_entry_id === 'string' ? [row.resulting_entry_id] : []) : [];
@@ -415,8 +423,24 @@ export class Reader {
         ON trigger.value = json_extract(?, '$.' || ev.kind)
       WHERE w.user_id = ? AND w.entry_id = ev.entry_id)`, since, JSON.stringify(watchTriggers), this.principal.user) : q('ev.occurred_at > ?', since);
     const order = service ? [{ column: 'id' }] : [{ column: 'occurred_at', descending: true }, { column: 'id', descending: true }];
-    const page = await readPage(this.storage, url, this.eventSelect(filter), order);
-    return { ...page, items: this.events(page.items) };
+    const activity = !service && url.searchParams.get('activity') === 'true';
+    const selection = activity ? q(filter.sql + " AND ev.kind NOT GLOB 'write_*' AND ev.kind NOT GLOB 'submission_*'", ...filter.values) : filter;
+    const page = await readPage(this.storage, url, this.eventSelect(selection), order);
+    const items = this.events(page.items);
+    if (service || !items.length) return { ...page, items };
+    const entryIds = items.flatMap(row => typeof row.entry_id === 'string' ? [row.entry_id] : []);
+    const arenaIds = items.flatMap(row => typeof row.arena_id === 'string' ? [row.arena_id] : []);
+    const [entries, arenas] = await Promise.all([
+      this.entryLabels(entryIds),
+      arenaIds.length ? this.storage.all(this.arenaSelect(q('a.id ' + inIds, JSON.stringify(arenaIds)))) : [],
+    ]);
+    const entriesById = byId(entries);
+    const arenasById = byId(arenas);
+    return { ...page, items: items.map(row => {
+      const entry = entriesById.get(row.entry_id);
+      const arena = arenasById.get(row.arena_id);
+      return { ...row, ...(entry ? { entry: expose(entry, 'slug name ring') } : {}), ...(arena ? { arena: expose(arena, 'slug name') } : {}) };
+    }) };
   }
 
   async ownerEvents(url: URL) {
@@ -427,7 +451,9 @@ export class Reader {
 
   async submissionQueue(url: URL, approved = false) {
     if (approved ? this.principal.role !== 'ingest' : this.principal.tier !== 'owner') return { items: [], total: 0, next_cursor: null };
-    const select = approved ? q("SELECT id, url, canonical_url, note, state, created_at FROM submissions WHERE state = 'approved'") : q('SELECT * FROM submissions');
+    const pending = url.searchParams.get('pending') === 'true';
+    const select = approved ? q("SELECT id, url, canonical_url, note, state, created_at FROM submissions WHERE state = 'approved'") :
+      q('SELECT * FROM submissions' + (pending ? " WHERE state IN ('queued','awaiting_approval','flagged')" : ''));
     const page = await readPage(this.storage, url, select, [{ column: 'created_at', descending: true }, { column: 'id', descending: true }]);
     return { ...page, items: page.items.map(row => omit(row, 'user_id')) };
   }

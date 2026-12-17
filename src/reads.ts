@@ -131,11 +131,27 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       if (key) {
         const entry = find(await reader.entryDetails([key]), key);
         if (principal.tier !== 'owner') return entry;
-        const details: WorkflowTable[] = ['dispositions', 'leverage', 'entry_needs', 'proposals', 'external_refs', 'tricks', 'measurements', 'fit_assessments', 'unlocks'];
-        const groups = await Promise.all(details.map(async name => [name, await reader.workflow(name,
-          q('r.' + (name === 'unlocks' ? 'technique_id' : 'entry_id') + ' = ?', String(entry.id)))]));
-        const needs = await reader.workflow('needs', q('r.id IN (SELECT need_id FROM entry_needs WHERE entry_id = ?)', String(entry.id)));
-        return { ...entry, ...Object.fromEntries(groups), needs };
+        const id = String(entry.id);
+        const details: WorkflowTable[] = ['dispositions', 'leverage', 'entry_needs', 'proposals', 'tricks', 'measurements', 'fit_assessments', 'unlocks'];
+        const [groups, needs, refs] = await Promise.all([
+          Promise.all(details.map(async name => [name, await reader.workflow(name, q('r.' + (name === 'unlocks' ? 'technique_id' : 'entry_id') + ' = ?', id))] as const)),
+          reader.workflow('needs', q('r.id IN (SELECT need_id FROM entry_needs WHERE entry_id = ?)', id)),
+          reader.supersessionRefs(id),
+        ]);
+        const records = Object.fromEntries(groups);
+        const [hosts, models] = await Promise.all([
+          records.measurements.length ? reader.workflow('host_profiles', q('r.id ' + inIds, JSON.stringify(records.measurements.map(row => row.host_profile_id)))) : [],
+          reader.entryLabels(records.unlocks.map(row => String(row.model_id))),
+        ]);
+        const hostsById = new Map(hosts.map(row => [row.id, row.label]));
+        const modelsById = new Map(models.map(row => [row.id, row]));
+        return { ...entry, ...records, needs, external_refs: refs,
+          measurements: records.measurements.map(row => ({ ...row, host_label: hostsById.get(row.host_profile_id) })),
+          unlocks: records.unlocks.flatMap(row => {
+            const model = modelsById.get(row.model_id);
+            return model ? [{ ...row, model: { slug: model.slug, name: model.name } }] : [];
+          }),
+        };
       }
       const listing = catalog(scope, reader);
       const result = listing.advanced ? page((await listing.scan()).map(item => item.row), url) : await readPage(ports.storage, url, listing.select, listing.sort);
@@ -158,8 +174,13 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       if (key) return requireItem((await reader.sources(await ports.storage.all(reader.sourceSelect(q('s.id = ?', key))), true))[0]);
       const kinds = url.searchParams.getAll('kind');
       const kind = `CASE WHEN ${sourceAt(principal.tier, 's')} THEN s.kind ELSE 'other' END`;
-      const result = await readPage(ports.storage, url, reader.sourceSelect(kinds.length ? q(kind + ' ' + inIds, JSON.stringify(kinds)) : undefined), byId);
-      return { ...result, items: await reader.sources(result.items) };
+      const visible = reader.sourceSelect();
+      const [result, counts] = await Promise.all([
+        readPage(ports.storage, url, kinds.length ? reader.sourceSelect(q(kind + ' ' + inIds, JSON.stringify(kinds))) : visible, byId),
+        ports.storage.all(q(`SELECT CASE WHEN allowed THEN kind ELSE 'other' END AS visible_kind, count(*) AS total
+          FROM (${visible.sql}) GROUP BY visible_kind ORDER BY min(id)`, ...visible.values)),
+      ]);
+      return { ...result, items: await reader.sources(result.items), kinds: Object.fromEntries(counts.map(row => [String(row.visible_kind), row.total])) };
     }
     case 'sightings': {
       if (key) return requireItem(reader.sightings(await ports.storage.all(reader.sightingSelect(q('s.id = ?', key))))[0]);

@@ -34,6 +34,10 @@
 - [service] Submission assessment records one result and supports explicit private drafts. Exact URL deduplication searches the full ledger and the catalog.
 - [service] The Git exporter validates the entire snapshot before writing and encodes reserved Windows basenames.
 - [service] The Windows keychain provider reads generic credentials through Credential Manager in PowerShell 7.
+- [public] Live search retains focus and input, and filter links and saved presets retain repeated values. The radar axes meet non-text contrast in both palettes, and the radar and search palette support arrow-key navigation.
+- [public] Changes link to visible entries, source filters apply before paging, and permission failures show an access-denied state.
+- [signed_in] Personal collections can page through their records. Dossiers load the current entry's personal data, and My board links watch activity and assessed submissions to their records.
+- [owner] Queues and the run ledger use cursors. The fit board counts distinct models per host, and workflow views link needs, reference records, measurement hosts, and unlocks.
 
 ### Security
 

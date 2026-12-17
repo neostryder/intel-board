@@ -35,18 +35,31 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
       const items = await reader.entries(result.items);
       if (resource === 'candidates' || !items.length) return { ...result, items };
       const ids = idsOf(items);
-      const [decisions, proposals] = await Promise.all([
+      const [decisions, proposals, needs] = await Promise.all([
         ports.storage.all(q('SELECT * FROM current_dispositions WHERE entry_id ' + inIds, ids)),
         reader.workflow('proposals', q('r.entry_id ' + inIds, ids)),
+        ports.storage.all(q('SELECT l.entry_id, n.destination FROM entry_needs l JOIN needs n ON n.id = l.need_id WHERE l.entry_id ' + inIds, ids)),
       ]);
       const latestByEntry = new Map(decisions.map(row => [row.entry_id, row]));
       return { ...result, items: items.map(row => ({ ...row, decision: latestByEntry.get(row.id) ?? null,
-        destinations: proposals.filter(proposal => proposal.entry_id === row.id).map(proposal => proposal.destination) })) };
+        destinations: [...new Set([...proposals, ...needs].filter(link => link.entry_id === row.id).map(link => link.destination))] })) };
     }
     if (hasWorkflow(resource)) {
       const run = url.searchParams.get('run_id');
-      const byRun = run && ['run_entries', 'run_sources', 'run_reports'].includes(resource) ? q('r.run_id = ?', run) : undefined;
-      if (!key) return reader.workflowPage(resource, url, byRun);
+      if (!key) {
+        const status = resource === 'needs' ? url.searchParams.get('status') : null;
+        const filter = run && ['run_entries', 'run_sources', 'run_reports'].includes(resource) ? q('r.run_id = ?', run) :
+          status ? q('r.status = ?', status) : undefined;
+        const result = await reader.workflowPage(resource, url, filter);
+        if (!result.items.length || (resource !== 'fit_assessments' && resource !== 'needs')) return result;
+        const links = resource === 'needs' ? await reader.workflow('entry_needs', q('r.need_id ' + inIds, idsOf(result.items))) : result.items;
+        const ids = JSON.stringify([...new Set(links.map(row => row.entry_id))]);
+        const entries = await ports.storage.all(q('SELECT id, slug, name, ring, stage, kind FROM entries WHERE id ' + inIds, ids));
+        const entriesById = new Map(entries.map(({ id, ...labels }) => [id, labels]));
+        return { ...result, items: result.items.map(row => resource === 'fit_assessments' ? { ...row, entry: entriesById.get(row.entry_id) } : {
+          ...row, entries: links.filter(link => link.need_id === row.id).map(link => entriesById.get(link.entry_id)).filter(Boolean),
+        }) };
+      }
       const item = requireItem(await reader.workflowItem(resource, key));
       if (resource !== 'runs') return item;
       const runId = String(item.id);

@@ -25,10 +25,15 @@ it.skipIf(!executablePath || !address)('uses the seeded board and signs out in a
         expect(layout.background).not.toBe('rgba(0, 0, 0, 0)');
         await page.keyboard.press('Control+k');
         const search = page.getByRole('dialog', { name: 'Search Intel' });
-        await search.getByRole('searchbox').fill('Amber Loom');
-        await search.getByRole('link', { name: 'Amber Loom', exact: true }).click();
+        const query = search.getByRole('combobox', { name: 'Search entries, arenas, and sources' });
+        await query.fill('Amber Loom');
+        const result = search.getByRole('option', { name: 'Amber Loom Entry', exact: true });
+        await result.waitFor();
+        await query.press('ArrowDown');
+        expect(await result.getAttribute('aria-selected')).toBe('true');
+        await query.press('Enter');
         await page.getByRole('heading', { name: 'Amber Loom', exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Theme', exact: true }).click();
+        await page.getByRole('button', { name: 'Dark theme', pressed: true }).click();
         expect(await page.locator('html').getAttribute('data-theme')).toBe('light');
         expect(errors).toEqual([]);
       } finally { await context.close(); }

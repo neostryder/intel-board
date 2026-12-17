@@ -108,7 +108,7 @@ export async function gate(request: Request, env: Env, route: (scope: RequestSco
     if (isBot(request, env)) return secure(await route({ request, url, ports, principal: publicPrincipal, meta: true }));
     const session = await humanSession(request, env, ports.clock);
     if (!session.valid) {
-      if (pathname.startsWith('/api/') || pathname === '/mcp') return secure(problem(403, 'Human verification required'));
+      if (pathname.startsWith('/api/') || pathname === '/mcp') return secure(problem(403, 'Human verification required', undefined, true));
       return secure(interstitial(ports, nextPath(pathname + url.search, request)));
     }
     return secure(await route({ request, url, ports, principal: publicPrincipal, meta: false }), session.cookie);
