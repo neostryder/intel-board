@@ -62,7 +62,7 @@ a.quadrant:hover { background: var(--wash); }
 .point[data-active] .dot { scale: 1.4; outline: 2px solid currentColor; outline-offset: 3px; }
 .point:focus-visible { outline: 2px solid var(--chosen-accent); outline-offset: 1px; }
 .point[data-active]::after { content: ""; position: absolute; inset: 22%; border-radius: 50%; border: 2px solid currentColor; opacity: 0; }
-:root[data-motion="full"][data-style="decorative"] .point[data-active]::after { animation: pulse 2.4s ease-out infinite; }
+:root[data-motion="full"][data-style="decorative"] .point[data-active]::after { animation: pulse 2.4s ease-out 2; }
 @keyframes pulse { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.6); opacity: 0; } }
 :root[data-motion="full"] .point .dot { transition: scale var(--fast) var(--ease), outline-color var(--fast); }
 :root[data-motion="full"] .point .tip { transition: opacity var(--fast), transform var(--fast) var(--ease); }
@@ -169,4 +169,14 @@ a.quadrant:hover { background: var(--wash); }
   .entry-cell { min-width: 0; max-width: none; }
   .results-tools .density { margin-inline-start: 0; }
   .ribbon > a { margin-inline-start: 0; }
+}
+/* When results become cards, the column headers turn into a visible sort bar so keyboard focus never lands on hidden links. */
+@media (max-width: 68rem) {
+  .table-wrap.results-table thead { position: static; display: block; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; }
+  .table-wrap.results-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: 0 0 .75rem; border-bottom: 1px solid var(--line); }
+  .table-wrap.results-table thead tr::before { content: "Sort by"; margin-inline-end: .25rem; color: var(--muted); font: 500 .7rem/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .table-wrap.results-table thead th { position: static; display: block; padding: 0; border: 0; background: none; }
+  .table-wrap.results-table thead th:not(:has(a)) { display: none; }
+  .table-wrap.results-table thead th a { display: inline-flex; align-items: center; gap: .2rem; min-height: 2rem; padding: .2rem .7rem; border: 1px solid var(--line); border-radius: var(--pill); color: var(--fg); text-decoration: none; }
+  .table-wrap.results-table thead th a.sorted { border-color: var(--accent-fill); background: var(--wash-strong); color: var(--fg); }
 }
