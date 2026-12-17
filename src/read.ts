@@ -38,7 +38,7 @@ const workflowKeys: Partial<Record<WorkflowTable, string[]>> = {
 export const personalTables = ['user_states', 'user_notes', 'watches', 'saved_presets', 'submissions'] as const;
 export type PersonalTable = typeof personalTables[number];
 export class Reader {
-  constructor(private readonly storage: Storage, readonly principal: Principal) {}
+  constructor(private readonly storage: Storage, readonly principal: Principal, private readonly privateChips?: ReadonlySet<string>) {}
 
   static routedProposal(entry: Row, proposal: Row, run: unknown) {
     return { proposal_id: proposal.id, entry: expose(entry, 'id slug name'), proposal: expose(proposal, 'id entry_id destination disposition effort risk what_would_change_the_call'), run_id: run ?? null };
@@ -239,6 +239,7 @@ export class Reader {
   async entries(core: Row[], standings?: Map<unknown, Row[]>, activity?: Row[]): Promise<Row[]> {
     if (!core.length) return [];
     const tier = this.principal.tier;
+    const chipFields = this.privateChips;
     const ids = idsOf(core);
     const references = JSON.stringify([...new Set(core.flatMap(row => [row.parent_id, row.superseded_by]).filter(Boolean))]);
     const rows = (table: string, column = 'entry_id') => this.storage.all(q('SELECT * FROM ' + table + ' WHERE ' + column + ' ' + inIds, ids));
@@ -278,7 +279,8 @@ export class Reader {
         sightings: entrySightings.map(item => omit(item, 'entry_slug', 'entry_name')),
         events, standings: ranks.get(row.id) ?? [], related: related.map(item => omit(item, 'entry_id')), contradictions,
         heat: signal?.['heat_' + tier] ?? null, stale: Boolean(signal?.stale),
-        ...(tier === 'owner' ? { ...expose(row, 'canonical_url'), private_fields: fields } : {}),
+        ...(tier === 'owner' ? { ...expose(row, 'canonical_url'), private_fields: chipFields ?
+          fields.map(field => ({ ...field, chip: chipFields.has(String(field.field)) })) : fields } : {}),
       };
     });
   }

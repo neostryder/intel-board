@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -10,6 +10,28 @@ import { client, perUserConfig, runtime, select } from '../tools/runtime.mjs';
 import { fixture } from './fixture';
 
 describe('CLI adapter contracts', () => {
+  it('uses environment and loopback credentials with the keychain fallback disabled', async () => {
+    const launch = vi.fn();
+    runtime.process.set('disabled-keychain', launch);
+    runtime.transport.set('disabled-keychain', async (_url, options) => Response.json(options.headers));
+    const settings = { origin: 'http://localhost', process: 'disabled-keychain', credential: 'environment', keychain: 'false', transport: 'disabled-keychain' };
+    try {
+      vi.stubEnv('INTEL_ACCESS_TOKEN', 'fixture-value');
+      const authenticated = await client(settings);
+      expect(await authenticated('export')).toMatchObject({ 'Cf-Access-Jwt-Assertion': 'fixture-value' });
+      vi.stubEnv('INTEL_ACCESS_TOKEN', '');
+      await expect(client(settings)).rejects.toThrow('An access credential is required');
+      const local = await client({ ...settings, 'dev-service': 'fixture' });
+      expect(await local('export')).toMatchObject({ 'X-Intel-Dev-Service': 'fixture' });
+      expect(launch).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.skipIf(process.platform !== 'win32')('queries a missing Windows Credential Manager entry', async () => {
+    const value = await select('credential', 'keychain')({ process: 'child', service: 'sample ' + randomUUID(), account: 'fixture' });
+    expect(value).toBe('');
+  }, 15_000);
+
   it('locates user configuration without owner-specific state', () => {
     expect(perUserConfig({ XDG_CONFIG_HOME: '/portable space' }, 'linux')).toMatch(/portable space.*intel.*config.json/);
     expect(perUserConfig({ APPDATA: 'portable space' }, 'win32')).toMatch(/portable space.*intel.*config.json/);

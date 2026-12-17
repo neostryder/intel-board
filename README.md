@@ -44,7 +44,7 @@ The Worker reads Wrangler variables and Worker secrets with defaults for optiona
 | `EMBEDDER_URL`, `EMBEDDER_MODEL`, `SCANNER_URL` | Optional vector and scan adapters. The remote scanner requires `SCANNER=http` and `SCANNER_PREAPPROVAL_POLICY=non-model`. |
 | `NOTIFY_WEBHOOK_URL`, `NOTIFY_WEBHOOK_SECRET` | Optional webhook and HMAC signing secret. |
 | `EXPORTER`, `EXPORT_WEBHOOK_URL`, `EXPORT_WEBHOOK_SECRET`, `EXPORT_TIER` | Optional scheduled push export. Push uses the public tier by default. |
-| `PRIVATE_FIELDS`, `KIND_QUADRANTS` | Comma-separated private field names and optional JSON kind-to-quadrant map. |
+| `PRIVATE_FIELDS`, `EXTERNAL_REFERENCE_KINDS`, `KIND_QUADRANTS` | Comma-separated private field names and external reference kinds, plus an optional JSON kind-to-quadrant map. External references default to `tracker-link`. |
 | `INTEL_CONFIG`, `INTEL_ACCESS_TOKEN` | Alternate CLI config path and service credential. |
 | `INTEL_LOCAL_PORT`, `INTEL_LOCAL_STATE` | Local loopback port and database storage directory. |
 

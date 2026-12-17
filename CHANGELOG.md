@@ -13,6 +13,7 @@
 
 - [public] The repository scaffold now runs a native web app and a local Worker with fictional seed data.
 - [public] Requests load their own visible records, and collection pages hydrate only their selected entries.
+- [owner] Configured external reference fields can appear as private entry chips.
 
 ### Fixed
 
@@ -32,6 +33,7 @@
 - [owner] Record guards validate fit, needs, releases, watch rules, and supersession relationships.
 - [service] Submission assessment records one result and supports explicit private drafts. Exact URL deduplication searches the full ledger and the catalog.
 - [service] The Git exporter validates the entire snapshot before writing and encodes reserved Windows basenames.
+- [service] The Windows keychain provider reads generic credentials through Credential Manager in PowerShell 7.
 
 ### Security
 

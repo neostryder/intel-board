@@ -28,6 +28,7 @@ TURNSTILE_SITE_KEY = "<site-key>"
 BOT_UA_ALLOWLIST = "facebookexternalhit,linkedinbot,slackbot,twitterbot"
 HUMAN_TTL_HOURS = "12"
 DAILY_SUBMISSION_CAP = "5"
+EXTERNAL_REFERENCE_KINDS = "tracker-link"
 
 [triggers]
 crons = ["*/5 * * * *", "2 * * * *"]

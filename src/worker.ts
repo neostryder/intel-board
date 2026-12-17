@@ -10,6 +10,7 @@ import { ownerRoute } from './owner';
 import { publicRead } from './reads';
 import { Reader } from './read';
 import { serviceRead, serviceWrite } from './service';
+import { privateFieldConfig } from './vocab';
 import { ports } from './adapters';
 import { setting } from './ports';
 import type { Env, ScheduledContext } from './ports';
@@ -17,7 +18,7 @@ import type { Env, ScheduledContext } from './ports';
 export async function route(scope: RequestScope): Promise<Response> {
   const { request, url, principal, ports } = scope;
   const read = ['GET', 'HEAD'].includes(request.method);
-  const reader = new Reader(ports.storage, principal);
+  const reader = new Reader(ports.storage, principal, principal.tier === 'owner' ? privateFieldConfig(ports.env).chips : undefined);
   try {
     if (url.pathname === '/api/v1/me/feed.atom' && read && !scope.meta) return await atom(scope);
     if (url.pathname === '/mcp') {

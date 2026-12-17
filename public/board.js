@@ -62,7 +62,7 @@ export function entryChips(row) {
     ...(row.memory_gb ? [chip('Fits ' + row.memory_gb + ' GB', link('memory_max', row.memory_gb))] : []),
     ...(row.tags || []).map(tag => chip(tag, link('tag', tag))),
     ...(row.standings || []).map(rank => chip('#' + rank.rank + ' of ' + rank.of + ' in ' + rank.arena, link('arena', rank.slug))),
-    ...(row.private_fields || []).filter(field => ['host-fit', 'docket-link'].includes(field.field)).map(field => chip(field.value)),
+    ...(row.private_fields || []).filter(field => field.chip).map(field => chip(field.value)),
   ]);
 }
 

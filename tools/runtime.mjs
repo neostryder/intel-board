@@ -47,15 +47,59 @@ async function runConfigured(settings, key) {
 }
 
 runtime.credential.set('command', settings => runConfigured(settings, 'credentialCommand'));
+
+const windowsCredentialReader = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class IntelCredentialManager {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Credential {
+        public uint Flags, Type;
+        public IntPtr TargetName, Comment;
+        public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
+        public uint BlobSize;
+        public IntPtr Blob;
+        public uint Persist, AttributeCount;
+        public IntPtr Attributes, TargetAlias, UserName;
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CredReadW(string target, uint type, uint flags, out IntPtr credential);
+
+    [DllImport("advapi32.dll")]
+    private static extern void CredFree(IntPtr credential);
+
+    public static string Read(string target) {
+        IntPtr pointer;
+        if (!CredReadW(target, 1, 0, out pointer)) {
+            int error = Marshal.GetLastWin32Error();
+            if (error == 1168) return String.Empty;
+            throw new Win32Exception(error);
+        }
+        try {
+            var item = Marshal.PtrToStructure<Credential>(pointer);
+            return Marshal.PtrToStringUni(item.Blob, checked((int)item.BlobSize / 2));
+        } finally { CredFree(pointer); }
+    }
+}
+'@
+`;
+
 runtime.credential.set('keychain', async settings => {
   const account = settings.account || 'default';
   const service = settings.service || 'intel';
   const launch = select('process', settings.process);
   if (process.platform === 'darwin') return launch('security', ['find-generic-password', '-s', service, '-a', account, '-w']);
   if (process.platform === 'linux') return launch('secret-tool', ['lookup', 'service', service, 'account', account]);
-  if (!/^[a-zA-Z0-9._-]+$/.test(service) || !/^[a-zA-Z0-9._-]+$/.test(account)) throw new Error('Invalid keychain label');
-  const script = "$type = [Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $vault = $type::new(); $entry = $vault.Retrieve('" + service + "', '" + account + "'); $entry.RetrievePassword(); $entry.Password";
-  return launch('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script]);
+  const target = Buffer.from(service + '/' + account).toString('base64');
+  const script = windowsCredentialReader + `$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${target}'))
+[IntelCredentialManager]::Read($target)`;
+  return launch('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
 });
 runtime.credential.set('environment', async settings => process.env.INTEL_ACCESS_TOKEN || (settings.keychain === 'true' ? select('credential', 'keychain')(settings) : ''));
 runtime.notifier.set('none', async () => {});

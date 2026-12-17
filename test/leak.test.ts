@@ -49,6 +49,21 @@ function expectedStatus(path: string, caller: Caller) {
 }
 
 describe('visibility matrix', () => {
+  it('marks configured external reference fields as owner-only chips', async () => {
+    const f = fixture();
+    f.env.EXTERNAL_REFERENCE_KINDS = 'issue-link, spec-link';
+    const path = '/api/v1/owner/private-fields/' + id(1);
+    expect((await f.request(path, 'owner', 'POST', { field: 'issue-link', value: 'CANARY_OWNER_ISSUE_LINK' })).status).toBe(200);
+    expect((await f.request(path, 'owner', 'POST', { field: 'leverage-note', value: 'CANARY_OWNER_LEVERAGE_NOTE' })).status).toBe(200);
+    const entry = await f.get('/api/v1/entries/amber-loom', 'owner');
+    expect(entry.private_fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'issue-link', chip: true }),
+      expect.objectContaining({ field: 'host-fit', chip: true }),
+      expect.objectContaining({ field: 'leverage-note', chip: false }),
+    ]));
+    expect(await f.get('/api/v1/entries/amber-loom', 'member')).not.toHaveProperty('private_fields');
+  });
+
   it('requires owner publication for new intake entries and run reports', async () => {
     const f = fixture();
     const entry = await f.request('/api/v1/svc/entries', 'seed', 'POST', {
@@ -74,6 +89,7 @@ describe('visibility matrix', () => {
     expect((await f.request('/api/v1/owner/run_reports/' + reportId, 'owner', 'PATCH', { visibility: 'public' })).status).toBe(200);
     expect(await f.get('/api/v1/entries/intake-canary')).toMatchObject({ id: entryId });
     expect(await f.get('/api/v1/reports/' + reportId)).toMatchObject({ id: reportId });
+    expect((await f.request('/api/v1/svc/reports/' + reportId, 'seed', 'PATCH', { body: 'Sample replacement' })).status).toBe(403);
   });
 
   for (const caller of ['guest', 'member', 'owner', 'bot', 'fresh', 'reader'] as Caller[]) {
@@ -214,6 +230,13 @@ describe('visibility matrix', () => {
     expect(memberBefore.headers.has('ETag')).toBe(false);
     expect(memberBefore.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await memberBefore.text()).toContain(value);
+    const guestHead = await f.request(dossier, 'guest', 'HEAD', undefined, { 'If-None-Match': etag });
+    expect(guestHead.status).toBe(304);
+    expect(await guestHead.text()).toBe('');
+    const memberHead = await f.request(dossier, 'fresh', 'HEAD', undefined, { 'Cf-Access-Jwt-Assertion': member, 'If-None-Match': etag });
+    expect(memberHead.status).toBe(200);
+    expect(memberHead.headers.has('ETag')).toBe(false);
+    expect(await memberHead.text()).toBe('');
     const change = await f.request('/api/v1/owner/sources/' + source, 'fresh', 'PATCH', { visibility: 'owner' }, { 'Cf-Access-Jwt-Assertion': owner });
     expect(change.status).toBe(200);
     await signals(context(f.env));

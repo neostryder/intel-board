@@ -14,12 +14,17 @@ describe('adapter contracts', () => {
     const previous = migrations.filter(name => name < '0004');
     const { db, storage } = sqlite(previous);
     db.exec(readFileSync(new URL('../seed/sample.sql', import.meta.url), 'utf8'));
+    db.exec(`INSERT INTO entry_fields_private (entry_id,field,value) VALUES
+      ('00000000000000000000000001','docket-link','Sample older reference'),
+      ('00000000000000000000000001','tracker-link','Sample newer reference');`);
     for (const name of migrations.slice(previous.length)) db.exec(readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8'));
     expect(await storage.all(q('PRAGMA foreign_key_check'))).toEqual([]);
     const terms = await storage.all(q('SELECT domain, value FROM controlled_terms ORDER BY domain, value'));
     const expected = Object.entries(vocab).sort(([a], [b]) => a < b ? -1 : 1).flatMap(([domain, values]) => [...values].sort().map(value => ({ domain, value })));
     expect(terms).toEqual(expected);
     expect(await storage.all(q('SELECT count(*) AS total FROM assessment_scores WHERE criterion_name IS NULL OR criterion_weight IS NULL'))).toEqual([{ total: 0 }]);
+    expect(await storage.all(q("SELECT field, value FROM entry_fields_private WHERE field LIKE '%-link'")))
+      .toEqual([{ field: 'tracker-link', value: 'Sample newer reference\nSample older reference' }]);
     db.close();
   });
   it('runs transactions against real local D1 with foreign keys', async () => {

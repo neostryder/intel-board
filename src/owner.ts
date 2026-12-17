@@ -1,6 +1,6 @@
 import type { RequestScope } from './gate';
 import { body, reject, requireItem } from './http';
-import { q, setting } from './ports';
+import { q } from './ports';
 import type { Row } from './ports';
 import { Reader, workflowTables } from './read';
 import type { WorkflowTable } from './read';
@@ -10,6 +10,7 @@ import { array, record, value } from './rules';
 import type { Table } from './rules';
 import { deliverRouted } from './signals';
 import { mergeLinks } from './supersession';
+import { privateFieldConfig } from './vocab';
 import { insert, Writer } from './write';
 
 const writable: Record<string, Table> = {
@@ -96,9 +97,9 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     }
     result = await writer.save('assessments', { status: state, visibility: tier }, key);
   } else if (resource === 'private-fields' && key) {
-    const permitted = setting(ports.env, 'PRIVATE_FIELDS', 'host-fit,docket-link,leverage-note').split(',');
+    const { permitted } = privateFieldConfig(ports.env);
     const field = value('slug', input.field);
-    if (!permitted.includes(String(field))) reject(422, 'Private field is not configured');
+    if (!permitted.has(String(field))) reject(422, 'Private field is not configured');
     result = await writer.save('entry_fields_private', { ...input, entry_id: key });
   } else if (resource === 'dispositions') {
     const items = input.items ? array(input.items, 40).map(record) : [input];
