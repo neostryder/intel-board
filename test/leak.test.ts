@@ -7,16 +7,17 @@ import { signals } from '../src/signals';
 import worker from '../src/worker';
 
 const privateMarkers = /CANARY_(?:OWNER|CANDIDATE|PRIVATE_FIELD|RUN|REPORT|NEED|LEVERAGE|PROPOSAL|EXTERNAL|DISPOSITION|HOST|FIT|TRICK|MEASURE|WORKFLOW)/;
-const memberMarkers = /CANARY_MEMBER_(?:INTEL|SOURCE|FACT|ARENA)/;
+const memberMarkers = /CANARY_MEMBER_(?:INTEL|SOURCE|FACT|ARENA|SIGHTING)/;
 const otherMarkers = /CANARY_OTHER_(?:NOTE|PRESET|SUBMISSION)/;
 const pages = ['/api/v1/entries', '/api/v1/entries/amber-loom', '/api/v1/entries/member-entry', '/api/v1/entries/larch-workshop',
   '/api/v1/entries/kestrel-cabinet', '/api/v1/entries/spruce-boundary', '/api/v1/radar', '/api/v1/feed', '/api/v1/changes',
   '/api/v1/arenas', '/api/v1/arenas/local-language', '/api/v1/arenas/internal-evaluation', '/api/v1/arenas/member-frameworks',
   '/api/v1/sources', '/api/v1/sources/' + id(104), '/api/v1/sources/' + id(105), '/api/v1/sightings', '/api/v1/sightings/' + id(514),
-  '/api/v1/search?q=canary', '/api/v1/compare?entries=amber-loom,slate-model', '/api/v1/compare?entries=amber-loom,kestrel-cabinet',
+  '/api/v1/search?q=canary', '/api/v1/entries?fields=name,private_fields', '/api/v1/entries?stage=candidate', '/api/v1/changes?watch=true&visit=true',
+  '/api/v1/compare?entries=amber-loom,slate-model', '/api/v1/compare?entries=amber-loom,kestrel-cabinet',
   '/api/v1/vocab', '/api/v1/stats', '/e/amber-loom.json', '/e/amber-loom.md', '/e/kestrel-cabinet.json', '/e/larch-workshop.md',
   '/api/v1/reports', '/api/v1/reports/' + id(803), '/report/' + id(803), '/sitemap.xml', '/robots.txt', '/llms.txt', '/llms-full.txt', '/og/amber-loom.svg', '/og/kestrel-cabinet.svg', '/e/amber-loom',
-  '/e/kestrel-cabinet', '/arena/local-language', '/arena/internal-evaluation', '/sources', '/', '/api/v1/me', '/api/v1/me/states',
+  '/e/kestrel-cabinet', '/arena/local-language', '/arena/internal-evaluation', '/source/' + id(105), '/sources', '/', '/api/v1/me', '/api/v1/me/states',
   '/api/v1/me/notes', '/api/v1/me/watches', '/api/v1/me/presets', '/api/v1/me/submissions', '/api/v1/me/submission-cap',
   '/api/v1/me/feed.atom?token=invalid', '/api/v1/owner/events', '/api/v1/owner/submissions',
   ...['runs', 'run_entries', 'run_sources', 'run_reports', 'seen', 'candidates', 'decisions', 'watchlist', 'needs',
@@ -48,9 +49,48 @@ function expectedStatus(path: string, caller: Caller) {
 }
 
 describe('visibility matrix', () => {
+  it('requires owner publication for new intake entries and run reports', async () => {
+    const f = fixture();
+    const entry = await f.request('/api/v1/svc/entries', 'seed', 'POST', {
+      slug: 'intake-canary', name: 'CANARY_OWNER_INTAKE_ENTRY', kind: 'tool', stage: 'tracked', visibility: 'public',
+    });
+    const report = await f.request('/api/v1/svc/reports', 'seed', 'POST', {
+      run_id: id(801), kind: 'report', body: 'CANARY_OWNER_INTAKE_REPORT', visibility: 'public',
+    });
+    expect([entry.status, report.status]).toEqual([200, 200]);
+    const { id: entryId } = await entry.json() as { id: string };
+    const { id: reportId } = await report.json() as { id: string };
+    expect.soft(await f.get('/api/v1/entries/intake-canary', 'owner')).toMatchObject({ stage: 'candidate', visibility: 'owner' });
+    expect.soft(await f.get('/api/v1/owner/run_reports/' + reportId, 'owner')).toMatchObject({ visibility: 'owner' });
+    for (const path of ['/api/v1/entries/intake-canary', '/api/v1/reports/' + reportId, '/og/intake-canary.svg']) {
+      expect.soft((await f.request(path)).status, path).toBe(404);
+    }
+    const dump = await f.request('/api/v1/svc/export?tier=public', 'backup');
+    expect(dump.status).toBe(200);
+    expect(await dump.text()).not.toMatch(/CANARY_OWNER_INTAKE_/);
+    expect((await f.request('/api/v1/svc/entries/' + entryId, 'seed', 'PATCH', { stage: 'tracked' })).status).toBe(403);
+    expect((await f.request('/api/v1/svc/reports/' + reportId, 'seed', 'PATCH', { visibility: 'public' })).status).toBe(403);
+    expect((await f.request('/api/v1/owner/triage/' + entryId, 'owner', 'PATCH', { stage: 'tracked', visibility: 'public' })).status).toBe(200);
+    expect((await f.request('/api/v1/owner/run_reports/' + reportId, 'owner', 'PATCH', { visibility: 'public' })).status).toBe(200);
+    expect(await f.get('/api/v1/entries/intake-canary')).toMatchObject({ id: entryId });
+    expect(await f.get('/api/v1/reports/' + reportId)).toMatchObject({ id: reportId });
+  });
+
   for (const caller of ['guest', 'member', 'owner', 'bot', 'fresh', 'reader'] as Caller[]) {
     it('applies the visibility contract to REST, documents, errors, and MCP for ' + caller, async () => {
       const f = fixture();
+      const inputs: string[] = [];
+      const embedder = 'canary-' + caller;
+      ports.embedder.register(embedder, () => ({ async embed(value) {
+        inputs.push(value);
+        return [1, Number(privateMarkers.test(value)), Number(memberMarkers.test(value))];
+      } }));
+      f.env.EMBEDDER = embedder;
+      await signals(context(f.env));
+      expect(inputs.some(value => value.startsWith('Amber Loom\n') && value.includes('CANARY_PUBLIC_INTEL'))).toBe(true);
+      expect(inputs.some(value => privateMarkers.test(value) || memberMarkers.test(value))).toBe(false);
+      expect(await f.storage.all(f.q("SELECT entry_id FROM entry_fts WHERE entry_fts MATCH 'CANARY_OWNER_INTEL'"))).toEqual([]);
+      expect(await f.storage.all(f.q('SELECT entry_id FROM embeddings WHERE entry_id IN (?, ?)', id(13), id(14)))).toEqual([]);
       for (const path of pages) {
         const response = await f.request(path, caller);
         const text = await response.text();
@@ -82,6 +122,7 @@ describe('visibility matrix', () => {
 
   it('returns the permitted records and keeps tier-dependent evidence out of projections', async () => {
     const f = fixture();
+    await signals(context(f.env));
     expect(await (await f.request('/api/v1/entries', 'guest')).text()).toContain('CANARY_PUBLIC_INTEL');
     expect(await (await f.request('/api/v1/entries/larch-workshop', 'member')).text()).toContain('CANARY_MEMBER_INTEL');
     expect(await (await f.request('/api/v1/entries/kestrel-cabinet', 'owner')).text()).toContain('CANARY_OWNER_INTEL');
@@ -89,6 +130,10 @@ describe('visibility matrix', () => {
     expect(await (await f.request('/api/v1/owner/host_profiles', 'owner')).text()).toContain('CANARY_HOST_INTEL');
     expect(await (await f.request('/api/v1/owner/needs', 'owner')).text()).toContain('CANARY_NEED_INTEL');
     expect(await (await f.request('/api/v1/entries/amber-loom', 'owner')).text()).toContain('CANARY_PRIVATE_FIELD');
+    expect(await (await f.request('/api/v1/sightings/' + id(513), 'member')).text()).toContain('CANARY_MEMBER_SIGHTING');
+    expect(await (await f.request('/api/v1/sources/' + id(101), 'owner')).text()).toContain('CANARY_OWNER_LINK');
+    const internal = await (await f.request('/api/v1/arenas/internal-evaluation', 'owner')).text();
+    for (const canary of ['DRAFT', 'ROUTE', 'RANKER', 'RATIONALE']) expect(internal).toContain('CANARY_OWNER_' + canary);
     expect(await (await f.request('/api/v1/me/notes', 'member')).text()).toContain('CANARY_MEMBER_NOTE_INTEL');
     expect(await (await f.request('/api/v1/me/notes', 'other')).text()).toContain('CANARY_OTHER_NOTE_INTEL');
     expect(await (await f.request('/api/v1/me/presets', 'other')).text()).toContain('CANARY_OTHER_PRESET_INTEL');
@@ -112,6 +157,7 @@ describe('visibility matrix', () => {
     expect(JSON.parse(publicDump)).not.toHaveProperty('workflow');
     const dump = await (await f.request('/api/v1/svc/export', 'backup')).text();
     expect(dump).toContain('CANARY_REPORT_INTEL');
+    for (const canary of ['MAILBOX', 'NEWSLETTER', 'SUPERSESSION', 'EVENT_ACTOR', 'EVENT_DETAIL']) expect(dump).toContain('CANARY_OWNER_' + canary);
     expect(dump).not.toMatch(otherMarkers);
   });
 

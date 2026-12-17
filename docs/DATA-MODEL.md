@@ -15,6 +15,8 @@ D1 stores the board in SQLite. Text record IDs use ULIDs, timestamps use UTC ISO
 
 Entry kinds include releases, price changes, services, repositories, papers, and hardware. A release requires a non-release parent and inherits its effective tier. Candidates are limited to the owner tier, and archived entries remain available to owners. Email, conversation, newsletter, and mailbox sources use owner visibility. A separate public stub can carry an explicitly generalized description. Private source references also restrict connected facts and sightings.
 
+Arena membership has its own visibility floor. A transferred membership retains the restrictions of the original membership and entry. Assessment scores, published rank events, and supersession history retain their original IDs.
+
 The vocabulary is stored in `schema/vocab.json` and re-exported by `src/vocab.ts`. The public export and API schemas describe stable wire formats separately from physical table layouts.
 
 ## Users and operations

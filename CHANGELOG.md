@@ -20,6 +20,8 @@
 - [service] Sweep writes use bounded atomic chunks, keep repeat fingerprints intact, and support numbered report attachments.
 - [owner] Run closure and the ledger use recorded proposal attribution and reject late intake.
 - [owner] Closed reports can be withdrawn without editing their contents, and bulk decisions stay within the query budget.
+- [signed_in] Merging entries preserves personal states, notes, and watch rules on the surviving entry.
+- [owner] Merging entries carries arena memberships at their original visibility and keeps assessment history intact.
 - [owner] Criteria and proposals support revisions. Historical rankings retain their criteria and ties.
 - [owner] Signal computation resumes from persisted cursors, and scheduled deliveries use durable claims and stable keys.
 - [signed_in] The activity ribbon matches watch triggers as soon as a visible event is written.
@@ -35,6 +37,7 @@
 - [owner] Foreign keys, schema validation, write limits, and atomic service transactions guard intake and workflow records.
 - [service] Access assertions use separate application audiences, and service writes require replay keys.
 - [owner] Source visibility, approved intake, and sign-out enforce their authorization boundaries.
+- [owner] New intake entries and reports remain private until a human owner publishes them.
 - [public] Rank events are visible only while their assessment and its evidence are visible.
 - [public] Stored heat and source rates are invalidated when their visible inputs change.
 - [owner] The local runner passes the original development secrets file directly to Wrangler and removes its temporary configuration.

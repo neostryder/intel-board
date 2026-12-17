@@ -192,6 +192,38 @@ describe('board workflows', () => {
     expect(rechecks).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: id(1) })]));
   });
 
+  it('merges personal conflicts and arena membership without rewriting assessment history', async () => {
+    const f = fixture();
+    const older = id(13);
+    const newer = id(1);
+    const arena = id(119);
+    f.db.exec(`INSERT INTO arenas (id, slug, name, visibility) VALUES ('${arena}', 'sample-merge-arena', 'Sample merge arena', 'public');
+      INSERT INTO arena_members (arena_id, entry_id) VALUES ('${arena}','${older}');`);
+    for (const [path, input] of [
+      ['states/' + older, { state: 'implemented' }], ['states/' + newer, { state: 'reviewed' }],
+      ['notes/' + older, { note: 'Older note' }], ['notes/' + newer, { note: 'Surviving note' }],
+      ['watches/' + older, { triggers: ['ring', 'rank'] }], ['watches/' + newer, { triggers: ['rank', 'status'] }],
+    ] as const) expect((await f.request('/api/v1/me/' + path, 'member', 'PUT', input)).status).toBe(200);
+    const scores = await f.storage.all(f.q('SELECT * FROM assessment_scores ORDER BY assessment_id, entry_id, criterion_id'));
+    f.db.exec("CREATE TRIGGER block_merge BEFORE INSERT ON notifier_queue BEGIN SELECT RAISE(ABORT, 'Fixture rollback'); END;");
+    expect((await f.request('/api/v1/owner/merge/' + older, 'owner', 'POST', { newer })).status).toBe(409);
+    expect(await f.get('/api/v1/entries/' + older, 'member')).toMatchObject({ stage: 'tracked' });
+    expect(await f.storage.all(f.q('SELECT entry_id FROM arena_members WHERE arena_id = ?', arena))).toEqual([{ entry_id: older }]);
+    f.db.exec('DROP TRIGGER block_merge');
+    expect((await f.request('/api/v1/owner/merge/' + older, 'owner', 'POST', { newer })).status).toBe(200);
+    const personal = async (name: string) => (await f.get('/api/v1/me/' + name, 'member')).items as Record<string, unknown>[];
+    expect.soft((await personal('states')).find(row => row.entry_id === newer)?.state).toBe('implemented');
+    expect.soft((await personal('notes')).find(row => row.entry_id === newer)?.note).toMatch(/Surviving note[\s\S]+Merged note[\s\S]+Older note/);
+    expect.soft(JSON.parse(String((await personal('watches')).find(row => row.entry_id === newer)?.triggers))).toEqual(['rank', 'ring', 'status']);
+    const memberships = await f.storage.all(f.q('SELECT entry_id FROM arena_members WHERE arena_id = ?', arena));
+    expect.soft(memberships).toContainEqual({ entry_id: newer });
+    expect.soft(memberships).not.toContainEqual({ entry_id: older });
+    expect((await f.get('/api/v1/arenas/' + arena)).members).toEqual([]);
+    expect((await f.get('/api/v1/arenas/' + arena, 'member')).members).toEqual([newer]);
+    expect(await f.storage.all(f.q('SELECT * FROM assessment_scores ORDER BY assessment_id, entry_id, criterion_id'))).toEqual(scores);
+    expect((await f.get('/api/v1/me/notes', 'other')).items).not.toEqual(expect.arrayContaining([expect.objectContaining({ note: expect.stringContaining('Older note') })]));
+  });
+
   it('keeps a sweep candidate private and leaves tracked fingerprints unchanged on repeats', async () => {
     const f = fixture();
     const started = await f.request('/api/v1/svc/runs', 'seed', 'POST', { kind: 'sweep' });
@@ -249,6 +281,8 @@ describe('board workflows', () => {
     const f = fixture();
     const run = await (await f.request('/api/v1/svc/runs', 'seed', 'POST', { kind: 'intake' })).json() as { id: string };
     const report = await (await f.request('/api/v1/svc/reports', 'seed', 'POST', { run_id: run.id, kind: 'report', body: 'Sample report', visibility: 'public' })).json() as { id: string };
+    expect((await f.request('/api/v1/owner/run_reports/' + report.id, 'owner', 'PATCH', { visibility: 'public' })).status).toBe(200);
+    expect((await f.request('/api/v1/reports/' + report.id)).status).toBe(200);
     expect((await f.request('/api/v1/svc/runs/' + run.id, 'seed', 'PATCH', { status: 'closed' })).status).toBe(200);
     expect((await f.request('/api/v1/svc/reports/' + report.id, 'seed', 'PATCH', { visibility: 'owner' })).status).toBe(409);
     const owner = '/api/v1/owner/run_reports/' + report.id;

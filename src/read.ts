@@ -94,7 +94,7 @@ export class Reader {
     const arenaRows = rows(raw.arenas);
     const arenaIds = byId(arenaRows);
     const criteria = by(raw.arena_criteria, 'arena_id');
-    const members = by(raw.arena_members.filter(row => entries.has(row.entry_id)), 'arena_id');
+    const members = by(rows(raw.arena_members).filter(row => entries.has(row.entry_id)), 'arena_id');
     const scores = by(raw.assessment_scores, 'assessment_id');
     const evidenceEntries = by(raw.assessment_entry_evidence, 'assessment_id');
     const evidenceSources = by(raw.assessment_source_evidence, 'assessment_id');

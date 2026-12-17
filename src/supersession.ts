@@ -44,10 +44,33 @@ export function mergeLinks(writer: Writer, older: Row, newer: Row) {
   if (newTier >= oldTier) {
     writer.add(q('INSERT OR IGNORE INTO entry_tags (entry_id, tag) SELECT ?, tag FROM entry_tags WHERE entry_id = ?', to, from));
     writer.add(q('UPDATE entry_links SET entry_id = ? WHERE entry_id = ?', to, from));
-    writer.add(q('INSERT OR IGNORE INTO arena_members (arena_id, entry_id) SELECT arena_id, ? FROM arena_members WHERE entry_id = ?', to, from));
   }
   for (const table of ['entry_facts', 'sightings']) writer.add(q('UPDATE ' + table + ' SET entry_id = ?, visibility = ' + narrow + ' WHERE entry_id = ?', to, tier, tier, from));
-  for (const [table, key] of [['user_states', 'user_id'], ['user_notes', 'user_id'], ['watches', 'user_id'], ['entry_fields_private', 'field'], ['entry_needs', 'need_id'], ['proposals', 'destination']]) {
+  writer.add(q(`INSERT INTO arena_members (arena_id, entry_id, visibility)
+    SELECT arena_id, ?, ${narrow} FROM arena_members WHERE entry_id = ?
+    ON CONFLICT(arena_id, entry_id) DO UPDATE SET visibility = CASE
+      WHEN arena_members.visibility = 'public' OR excluded.visibility = 'public' THEN 'public'
+      WHEN arena_members.visibility = 'signed_in' OR excluded.visibility = 'signed_in' THEN 'signed_in' ELSE 'owner' END`, to, tier, tier, from));
+  writer.add(q('DELETE FROM arena_members WHERE entry_id = ?', from));
+  const progress = (row: string) => `CASE ${row}.state WHEN 'unseen' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END`;
+  writer.add(q(`INSERT INTO user_states (user_id, entry_id, state, updated_at)
+    SELECT user_id, ?, state, updated_at FROM user_states WHERE entry_id = ?
+    ON CONFLICT(user_id, entry_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at
+    WHERE ${progress('excluded')} > ${progress('user_states')}
+      OR (${progress('excluded')} = ${progress('user_states')} AND excluded.updated_at > user_states.updated_at)`, to, from));
+  writer.add(q(`INSERT INTO user_notes (user_id, entry_id, note, updated_at)
+    SELECT user_id, ?, note, updated_at FROM user_notes WHERE entry_id = ?
+    ON CONFLICT(user_id, entry_id) DO UPDATE SET note = CASE
+      WHEN excluded.note = '' OR excluded.note = user_notes.note THEN user_notes.note
+      WHEN user_notes.note = '' THEN excluded.note
+      ELSE user_notes.note || char(10,10) || '--- Merged note ---' || char(10,10) || excluded.note END,
+      updated_at = max(user_notes.updated_at, excluded.updated_at)`, to, from));
+  writer.add(q(`INSERT INTO watches (user_id, entry_id, triggers)
+    SELECT user_id, ?, triggers FROM watches WHERE entry_id = ?
+    ON CONFLICT(user_id, entry_id) DO UPDATE SET triggers = (SELECT json_group_array(value) FROM (
+      SELECT value FROM json_each(watches.triggers) UNION SELECT value FROM json_each(excluded.triggers) ORDER BY value))`, to, from));
+  for (const table of ['user_states', 'user_notes', 'watches']) writer.add(q('DELETE FROM ' + table + ' WHERE entry_id = ?', from));
+  for (const [table, key] of [['entry_fields_private', 'field'], ['entry_needs', 'need_id'], ['proposals', 'destination']]) {
     writer.add(q('UPDATE ' + table + ' AS original SET entry_id = ? WHERE entry_id = ? AND NOT EXISTS (SELECT 1 FROM ' + table + ' AS kept WHERE kept.entry_id = ? AND kept.' + key + ' = original.' + key + ')', to, from, to));
   }
   writer.add(q(`UPDATE run_entries AS original SET entry_id = ? WHERE entry_id = ? AND run_id IN (SELECT id FROM runs WHERE status <> 'closed')

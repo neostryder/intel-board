@@ -90,7 +90,9 @@ export class Writer {
       return { id: existing.id, action: 'already_seen' };
     }
     if (!existing) clean = validate(table, input, false, extras);
-    if (table === 'entries' && !existing && harvest) Object.assign(clean, { stage: 'candidate', visibility: 'owner' });
+    if (ingest && !existing && table === 'entries') Object.assign(clean, { stage: 'candidate', visibility: 'owner' });
+    if (ingest && !existing && table === 'run_reports') clean.visibility = 'owner';
+    if (ingest && existing && table === 'run_reports' && existing.visibility !== 'owner' && clean.visibility !== 'owner') reject(403, 'An owner must withdraw a shared report before editing it');
     const effective = { ...existing, ...clean };
     if (table === 'entries') {
       if (this.scope.principal.role === 'ingest') {

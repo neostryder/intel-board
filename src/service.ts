@@ -133,7 +133,8 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     const part = value('integer', input.part);
     const text = value('report', input.body);
     if (typeof part !== 'number' || part < 1 || part > 16 || typeof text !== 'string' || new TextEncoder().encode(text).length > 40_000) reject(422, 'A report part requires a valid index and up to 40,000 text bytes');
-    writer.add(insert('run_report_chunks', { report_id: value('id', id), part, body: text }));
+    writer.add(q(`INSERT INTO run_report_chunks (report_id, part, body)
+      VALUES ((SELECT id FROM run_reports WHERE id = ? AND visibility = 'owner'), ?, ?)`, value('id', id), part, text));
     writer.event('report_chunk_added', {}, { report_id: id, part });
     output = { id, part };
   } else if (resource === 'dispositions' && !id && scope.request.method === 'POST') {
