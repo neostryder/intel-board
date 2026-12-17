@@ -25,7 +25,7 @@ async function post(context: Context, name: string, payload: Row, secretName = '
   if (deliveryKey) headers.set('Idempotency-Key', deliveryKey);
   const secret = setting(context.env, secretName);
   if (secret) headers.set('X-Intel-Signature', await hmac(secret, body));
-  const response = await context.transport.fetch(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(5000) });
+  const response = await context.transport.fetch(url, { method: 'POST', headers, body, redirect: 'manual', signal: AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error('Adapter request failed');
   return response;
 }

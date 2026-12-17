@@ -14,7 +14,7 @@ describe('identity and human access', () => {
     const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
     const key = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'key' };
     let fetches = 0;
-    const identity = accessIdentity(env, clock, { async fetch() { fetches++; return Response.json({ keys: [key] }); } });
+    const identity = accessIdentity(env, clock, { async fetch(_url, init) { expect(init?.redirect).not.toBe('error'); fetches++; return Response.json({ keys: [key] }); } });
     const encode = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)));
     async function request(claims: Record<string, unknown>, tamper = false) {
       const service = claims.common_name !== undefined;
@@ -99,7 +99,7 @@ describe('identity and human access', () => {
     let now = clock.now().valueOf();
     let keys = [older];
     let fetches = 0;
-    const identity = accessIdentity(env, { now: () => new Date(now), id: clock.id }, { async fetch() { fetches++; return Response.json({ keys }); } });
+    const identity = accessIdentity(env, { now: () => new Date(now), id: clock.id }, { async fetch(_url, init) { expect(init?.redirect).not.toBe('error'); fetches++; return Response.json({ keys }); } });
     const claims = { sub: 'sample-person', email: 'member@example.com', aud: ['unrelated', 'board'], exp: now / 1000 + 1200 };
     const read = (token: string) => identity.authenticate(new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token } }));
     const original = await oldSign(claims);
@@ -120,7 +120,8 @@ describe('identity and human access', () => {
     const f = fixture();
     let hostname = 'example.com';
     let calls = 0;
-    ports.transport.register('turnstile-fixture', () => ({ async fetch() {
+    ports.transport.register('turnstile-fixture', () => ({ async fetch(_url, init) {
+      expect(init?.redirect).not.toBe('error');
       calls++;
       return Response.json({ success: true, hostname });
     } }));

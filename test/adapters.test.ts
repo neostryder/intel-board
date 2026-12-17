@@ -129,7 +129,7 @@ describe('adapter contracts', () => {
     await port.exporter.deliver(payload);
     expect(calls.map(call => new URL(call.url).pathname)).toEqual(['/turnstile/v0/siteverify', '/scan', '/embed', '/notify', '/export']);
     expect(new Headers(calls[3].init?.headers).get('X-Intel-Signature')).toBe(await hmac('local-fixture-signing-key', JSON.stringify(payload)));
-    expect(calls[3].init?.redirect).toBe('error');
+    expect(calls[3].init?.redirect).toBe('manual');
     expect(await port.rate.consume('sample', 1000, 1)).toBe(true);
     expect(await port.rate.consume('sample', 1000, 1)).toBe(false);
   });

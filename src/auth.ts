@@ -51,7 +51,7 @@ export function accessIdentity(env: Env, clock: Clock, transport: Transport): Id
   async function refresh() {
     if (!loading) loading = (async () => {
       refreshed = clock.now().valueOf();
-      const response = await transport.fetch(issuer + '/cdn-cgi/access/certs', { redirect: 'error' });
+      const response = await transport.fetch(issuer + '/cdn-cgi/access/certs', { redirect: 'manual' });
       if (!response.ok) throw new Error('Key fetch failed');
       const body = await response.json() as { keys: Jwk[] };
       if (!Array.isArray(body.keys)) throw new Error('Invalid key set');
@@ -109,7 +109,7 @@ export function turnstile(env: Env, transport: Transport): HumanCheck {
       if (!token || !setting(env, 'TURNSTILE_SECRET')) return false;
       try {
         const response = await transport.fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-          method: 'POST', redirect: 'error',
+          method: 'POST', redirect: 'manual',
           body: new URLSearchParams({ secret: setting(env, 'TURNSTILE_SECRET'), response: token }),
         });
         const result = await response.json() as { success?: boolean; hostname?: string };
