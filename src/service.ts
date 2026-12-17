@@ -55,7 +55,7 @@ export async function serviceRead(scope: RequestScope, resource: string) {
       runs: (await reader.workflow('runs')).filter(row => ['open', 'partial'].includes(String(row.status))).map(run => ({
         ...run, undecided: links.filter(link => link.run_id === run.id && unresolved.has(link.run_id + ':' + link.entry_id)).map(link => entries.find(entry => entry.id === link.entry_id)),
       })),
-      watching: [...dispositions.values()].filter(row => row.disposition === 'watching' && row.trigger_at && String(row.trigger_at) <= now),
+      watching: [...dispositions.values()].filter(row => row.disposition === 'watching' && Date.parse(String(row.trigger_at)) <= Date.parse(now)),
       rechecks: entries.filter(row => recheckDue(row, now)),
     };
   }

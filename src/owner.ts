@@ -101,6 +101,10 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     if (input.stage === 'archived') writer.disposition({ entry_id: key, disposition: 'declined', reason: input.reason ?? null });
   } else if (resource === 'route' && (key ? request.method === 'PATCH' : request.method === 'POST')) {
     ({ result, delivery } = await writer.route(input, key));
+  } else if (resource === 'tricks' && key) {
+    const existing = requireItem((await reader.workflowCollection('tricks')).find(row => workflowKey(row) === key));
+    if (input.entry_id !== undefined && input.entry_id !== existing.entry_id) reject(422, 'A trick belongs to its original entry');
+    result = await writer.save('tricks', { trick_status: existing.trick_status, ...input, entry_id: existing.entry_id });
   } else if (['supersede', 'merge'].includes(resource) && key) {
     const entry = requireItem(await writer.find('entries', 'id', key));
     const newer = requireItem(await writer.find('entries', 'id', String(input.newer)));

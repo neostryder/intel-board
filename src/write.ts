@@ -46,6 +46,7 @@ export class Writer {
 
   async save(table: Table, input: Row, id?: string) {
     const keys = rules[table].keys;
+    if (id && !keys.includes('id')) reject(405, 'Use the collection operation for this record');
     const pending = { ...input };
     const fingerprint = table === 'entries' && pending.fingerprint !== undefined ? value('fingerprint', pending.fingerprint) : null;
     const tags = table === 'entries' && input.tags !== undefined ? array(input.tags, 30).map(tag => value('slug', tag)) : null;

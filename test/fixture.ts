@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { ports } from '../src/adapters';
-import { q } from '../src/ports';
+import { base64url, q } from '../src/ports';
 import type { Env, Row } from '../src/ports';
 import worker from '../src/worker';
 import { sqlite } from './sqlite';
@@ -10,6 +10,17 @@ const sample = readFileSync(new URL('../seed/sample.sql', import.meta.url), 'utf
 const index = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 export type Caller = 'guest' | 'member' | 'other' | 'owner' | 'bot' | 'fresh' | 'seed' | 'backup' | 'reader';
 let instance = 0;
+
+export async function accessSigner(kid: string) {
+  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid };
+  const encode = (data: unknown) => base64url(new TextEncoder().encode(JSON.stringify(data)));
+  return { jwk, async sign(claims: Row) {
+    const token = encode({ alg: 'RS256', kid }) + '.' + encode({ iss: 'https://team.example', type: 'app', ...claims });
+    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(token));
+    return token + '.' + base64url(new Uint8Array(signature));
+  } };
+}
 export function fixture() {
   const { db, storage } = sqlite();
   db.exec(sample);

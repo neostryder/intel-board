@@ -80,7 +80,7 @@ export class Reader {
     }));
     if (!owner) {
       for (const source of raw.sources.filter(row => typeof row.public_stub === 'string' && row.public_stub && !sourceIds.has(row.id))) {
-        sources.push({ id: source.id, kind: 'other', title: 'Private source', summary: source.public_stub, visibility: 'public', sightings: [] });
+        sources.push({ id: source.id, kind: 'other', title: 'Private source', summary: source.public_stub, visibility: 'public', is_stub: true, sightings: [] });
       }
     }
     const facts = rows(raw.entry_facts).filter(row => entries.has(row.entry_id) && (row.source_id == null || sourceIds.has(row.source_id)));

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { accessIdentity, devIdentity, humanSession, nextPath } from '../src/auth';
 import { fixedClock, base64url } from '../src/ports';
+import { accessSigner, fixture } from './fixture';
+import { ports } from '../src/adapters';
+import worker from '../src/worker';
 
 const origin = 'https://example.com';
 const clock = fixedClock(new Date('2026-01-01T00:00:00Z'));
@@ -88,5 +91,53 @@ describe('identity and human access', () => {
     expect((await humanSession(session, config, clock)).valid).toBe(true);
     expect((await humanSession(new Request(origin), config, clock, true)).cookie).toBe('');
     expect((await humanSession(local, {}, clock, true)).cookie).toBe('');
+  });
+
+  it('refreshes an expired key set and accepts a rotated signing key', async () => {
+    const { jwk: older, sign: oldSign } = await accessSigner('old');
+    const { jwk: rotated, sign: newSign } = await accessSigner('rotated');
+    let now = clock.now().valueOf();
+    let keys = [older];
+    let fetches = 0;
+    const identity = accessIdentity(env, { now: () => new Date(now), id: clock.id }, { async fetch() { fetches++; return Response.json({ keys }); } });
+    const claims = { sub: 'sample-person', email: 'member@example.com', aud: ['unrelated', 'board'], exp: now / 1000 + 1200 };
+    const read = (token: string) => identity.authenticate(new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token } }));
+    const original = await oldSign(claims);
+    expect(await read(original)).toMatchObject({ tier: 'signed_in' });
+    keys = [older, rotated];
+    now += 6000;
+    const current = await newSign(claims);
+    expect(await read(current)).toMatchObject({ tier: 'signed_in' });
+    expect(fetches).toBe(2);
+    keys = [rotated];
+    now += 300_001;
+    expect(await read(original)).toBeNull();
+    expect(await read(current)).toMatchObject({ tier: 'signed_in' });
+    expect(fetches).toBe(3);
+  });
+
+  it('rejects failed Turnstile checks and limits attempts by caller', async () => {
+    const f = fixture();
+    let hostname = 'example.com';
+    let calls = 0;
+    ports.transport.register('turnstile-fixture', () => ({ async fetch() {
+      calls++;
+      return Response.json({ success: true, hostname });
+    } }));
+    Object.assign(f.env, { IDENTITY: 'access', CLOCK: 'system', LOCAL_DEV: 'false', HUMAN_CHECK: 'turnstile', TRANSPORT: 'turnstile-fixture', TURNSTILE_SECRET: 'fixture-only' });
+    const verify = (address: string) => worker.fetch(new Request('http://localhost/__human/verify', {
+      method: 'POST', headers: { Origin: 'http://localhost', 'CF-Connecting-IP': address }, body: new URLSearchParams({ 'cf-turnstile-response': 'fixture' }),
+    }), f.env);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const blocked = await verify('192.0.2.10');
+      expect(blocked.status).toBe(403);
+      expect(blocked.headers.has('Set-Cookie')).toBe(false);
+    }
+    expect((await verify('192.0.2.10')).status).toBe(429);
+    expect(calls).toBe(12);
+    hostname = 'localhost';
+    const passed = await verify('192.0.2.11');
+    expect(passed.status).toBe(303);
+    expect(passed.headers.get('Set-Cookie')).toContain('HttpOnly; Secure; SameSite=Lax');
   });
 });

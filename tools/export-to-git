@@ -15,7 +15,7 @@ const save = (path, value) => writeFile(path, JSON.stringify(value, null, 2) + '
 
 function validatePublicRelations(data) {
   const entries = new Set(data.entries.map(row => row.id));
-  const sources = new Set(data.sources.map(row => row.id));
+  const sources = new Set(data.sources.filter(row => !row.is_stub).map(row => row.id));
   const arenas = new Set(data.arenas.map(row => row.id));
   const arenaSlugs = new Set(data.arenas.map(row => row.slug));
   const assessments = new Set(data.arenas.flatMap(row => row.history.map(item => item.id)));

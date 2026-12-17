@@ -362,6 +362,10 @@ describe('board workflows', () => {
     expect(detail.status).toBe(200);
     expect(await detail.json()).toEqual(firstRow);
     expect((await f.request(path + '?cursor=invalid', 'owner')).status).toBe(400);
+    const tricks = await f.get('/api/v1/owner/tricks', 'owner');
+    const [trick] = tricks.items as Record<string, unknown>[];
+    expect((await f.request('/api/v1/owner/tricks/' + trick.key, 'owner', 'PATCH', { engine: 'Sample revision' })).status).toBe(200);
+    expect(await f.get('/api/v1/owner/tricks/' + trick.key, 'owner')).toMatchObject({ engine: 'Sample revision' });
   });
 
   it('finds old exact submission duplicates and keeps explicit drafts private until triage', async () => {

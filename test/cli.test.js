@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,5 +90,34 @@ describe('CLI adapter contracts', () => {
       server.close();
       await rm(target, { recursive: true, force: true });
     }
+  });
+
+  it('uses the original local environment file and removes temporary configuration after a failure', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'intel runner '));
+    const tools = join(root, 'tools');
+    const bin = join(root, 'node_modules', 'wrangler', 'bin');
+    const scratch = join(root, 'temporary');
+    await Promise.all([mkdir(tools), mkdir(bin, { recursive: true }), mkdir(scratch)]);
+    try {
+      await Promise.all(['local.mjs', 'runtime.mjs'].map(name => cp(new URL('../tools/' + name, import.meta.url), join(tools, name))));
+      await writeFile(join(root, '.dev.vars'), 'FIXTURE_VALUE=sample\n');
+      await writeFile(join(bin, 'wrangler.js'), `const fs = require('node:fs');
+        const path = require('node:path');
+        const args = process.argv.slice(2);
+        const config = args[args.indexOf('--config') + 1];
+        if (fs.existsSync(path.join(path.dirname(config), '.dev.vars'))) process.exit(2);
+        if (args[0] === 'dev') {
+          if (args[args.indexOf('--env-file') + 1] !== path.join(process.cwd(), '.dev.vars')) process.exit(3);
+          process.stdout.write('Original environment file selected.\\n');
+          process.exit(1);
+        }
+      `);
+      const run = promisify(execFile);
+      const settings = { cwd: root, windowsHide: true, env: { ...process.env, TEMP: scratch, TMP: scratch, TMPDIR: scratch, INTEL_LOCAL_STATE: join(root, 'state') } };
+      await run(process.execPath, ['tools/local.mjs', 'seed'], settings);
+      expect(await readdir(scratch)).toEqual([]);
+      await expect(run(process.execPath, ['tools/local.mjs', 'dev'], settings)).rejects.toMatchObject({ stdout: 'Original environment file selected.\n' });
+      expect(await readdir(scratch)).toEqual([]);
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 });

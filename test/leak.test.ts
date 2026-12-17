@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { fixture, id } from './fixture';
+import { accessSigner, fixture, id } from './fixture';
 import type { Caller } from './fixture';
+import { ports } from '../src/adapters';
+import { context } from '../src/gate';
+import { signals } from '../src/signals';
+import worker from '../src/worker';
 
 const privateMarkers = /CANARY_(?:OWNER|CANDIDATE|PRIVATE_FIELD|RUN|REPORT|NEED|LEVERAGE|PROPOSAL|EXTERNAL|DISPOSITION|HOST|FIT|TRICK|MEASURE|WORKFLOW)/;
 const memberMarkers = /CANARY_MEMBER_(?:INTEL|SOURCE|FACT|ARENA)/;
@@ -26,6 +30,23 @@ const mcpReads: [string, Record<string, unknown>][] = [
   ['compare', { entries: ['amber-loom', 'slate-model'] }], ['recent_changes', {}], ['list_pending_submissions', {}],
 ];
 
+function expectedStatus(path: string, caller: Caller) {
+  const owner = caller === 'owner';
+  const member = owner || caller === 'member' || caller === 'reader';
+  if (path.startsWith('/api/v1/svc/')) return caller !== 'reader' ? 401 : path.endsWith('/changes') ? 200 : 403;
+  if (path === '/api/v1/me/feed.atom?token=invalid') return 401;
+  if (path === '/auth/login') return owner || caller === 'member' ? 303 : 401;
+  if (caller === 'fresh') return path.startsWith('/api/') ? 403 : 200;
+  if (caller === 'bot') return ['/', '/sources', '/e/amber-loom', '/arena/local-language', '/og/amber-loom.svg', '/sitemap.xml', '/robots.txt', '/llms.txt', '/llms-full.txt'].includes(path) ? 200 : 404;
+  if (path.startsWith('/api/v1/owner/')) return owner ? 200 : 403;
+  if (path.startsWith('/api/v1/me')) return owner || caller === 'member' ? 200 : 401;
+  if (path.startsWith('/api/v1/missing/') || path === '/api/v1/entries/member-entry' || path === '/og/kestrel-cabinet.svg') return 404;
+  if (['/api/v1/entries/larch-workshop', '/api/v1/arenas/member-frameworks', '/api/v1/sources/' + id(104), '/e/larch-workshop.md'].includes(path)) return member ? 200 : 404;
+  if (['/api/v1/entries/kestrel-cabinet', '/api/v1/entries/spruce-boundary', '/api/v1/arenas/internal-evaluation', '/api/v1/sources/' + id(105),
+    '/api/v1/sightings/' + id(514), '/api/v1/compare?entries=amber-loom,kestrel-cabinet', '/e/kestrel-cabinet.json', '/api/v1/reports/' + id(803)].includes(path)) return owner ? 200 : 404;
+  return 200;
+}
+
 describe('visibility matrix', () => {
   for (const caller of ['guest', 'member', 'owner', 'bot', 'fresh', 'reader'] as Caller[]) {
     it('applies the visibility contract to REST, documents, errors, and MCP for ' + caller, async () => {
@@ -33,7 +54,7 @@ describe('visibility matrix', () => {
       for (const path of pages) {
         const response = await f.request(path, caller);
         const text = await response.text();
-        expect(response.status, caller + ' ' + path).toBeLessThan(500);
+        expect(response.status, caller + ' ' + path).toBe(expectedStatus(path, caller));
         if (caller !== 'owner') expect(text, caller + ' ' + path).not.toMatch(privateMarkers);
         if (['guest', 'bot', 'fresh'].includes(caller)) expect(text, caller + ' ' + path).not.toMatch(memberMarkers);
         if (path !== '/api/v1/owner/submissions' || caller !== 'owner') expect(text, caller + ' ' + path).not.toMatch(otherMarkers);
@@ -46,7 +67,12 @@ describe('visibility matrix', () => {
       for (const [name, args] of mcpReads) {
         const response = await f.rpc(name, args, caller);
         const text = await response.text();
-        expect(response.status).toBeLessThan(500);
+        expect(response.status).toBe(caller === 'fresh' ? 403 : caller === 'bot' ? 404 : caller === 'reader' ? 401 : 200);
+        if (response.ok) {
+          const payload = JSON.parse(text) as { error?: unknown; result?: unknown };
+          const denied = name === 'list_pending_submissions' || (caller !== 'owner' && ['kestrel-cabinet', 'internal-evaluation'].includes(String(args.slug)));
+          expect(denied ? payload.error : payload.result, name).toBeDefined();
+        }
         if (caller !== 'owner') expect(text, name).not.toMatch(privateMarkers);
         if (['guest', 'bot', 'fresh'].includes(caller)) expect(text, name).not.toMatch(memberMarkers);
         expect(text, name).not.toMatch(otherMarkers);
@@ -106,5 +132,109 @@ describe('visibility matrix', () => {
     expect(text).not.toMatch(otherMarkers);
     expect(text).not.toContain(token);
     expect(await (await f.request('/api/v1/me', 'member')).text()).not.toContain(token);
+  });
+
+  it('projects visibility transitions across real Access, conditional reads, search, and export', async () => {
+    const f = fixture();
+    const signer = await accessSigner('fixture-access');
+    const exp = Date.parse(String(f.env.FIXED_TIME)) / 1000 + 3600;
+    const member = await signer.sign({ aud: ['board'], sub: 'sample-member', email: 'member@example.com', exp });
+    const owner = await signer.sign({ aud: ['owner'], sub: 'sample-owner', email: 'owner@example.com', exp });
+    const exporter = await signer.sign({ aud: ['service'], sub: '', common_name: 'backup', exp });
+    const embedded: string[] = [];
+    ports.transport.register('access-projection-fixture', () => ({ async fetch(url, init) {
+      if (url.endsWith('/certs')) return Response.json({ keys: [signer.jwk] });
+      embedded.push((JSON.parse(String(init?.body)) as { text: string }).text);
+      return Response.json({ vector: [1, 0, 0] });
+    } }));
+    Object.assign(f.env, { IDENTITY: 'access', ACCESS_TEAM_DOMAIN: 'team.example', ACCESS_SIGN_IN_AUD: 'board', ACCESS_OWNER_AUD: 'owner', ACCESS_SERVICE_AUD: 'service',
+      TRANSPORT: 'access-projection-fixture', EMBEDDER: 'http', EMBEDDER_URL: 'https://example.com/embed' });
+    const source = id(911), sighting = id(912), fact = id(913);
+    const title = 'CANARY_TRANSITION_SOURCE';
+    const paraphrase = 'CANARY_TRANSITION_SIGHTING';
+    const value = 'CANARY_TRANSITION_FACT';
+    f.db.exec(`INSERT INTO sources (id, kind, title, visibility) VALUES ('${source}', 'article', '${title}', 'public');
+      INSERT INTO sightings (id, source_id, entry_id, seen_at, paraphrase, visibility) VALUES ('${sighting}','${source}','${id(1)}','2026-12-16','${paraphrase}','public');
+      INSERT INTO entry_facts (id, entry_id, source_id, key, value, visibility) VALUES ('${fact}','${id(1)}','${source}','Sample','${value}','public');`);
+    const dossier = '/api/v1/entries/amber-loom';
+    const before = await f.request(dossier);
+    expect(before.status).toBe(200);
+    const etag = before.headers.get('ETag')!;
+    expect(etag).toBeTruthy();
+    expect(await before.text()).toContain(paraphrase);
+    const signed = (path: string, jwt: string, headers?: HeadersInit) => f.request(path, 'fresh', 'GET', undefined, { 'Cf-Access-Jwt-Assertion': jwt, ...headers });
+    const memberBefore = await signed(dossier, member, { 'If-None-Match': etag });
+    expect(memberBefore.status).toBe(200);
+    expect(memberBefore.headers.has('ETag')).toBe(false);
+    expect(memberBefore.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await memberBefore.text()).toContain(value);
+    const change = await f.request('/api/v1/owner/sources/' + source, 'fresh', 'PATCH', { visibility: 'owner' }, { 'Cf-Access-Jwt-Assertion': owner });
+    expect(change.status).toBe(200);
+    await signals(context(f.env));
+    expect(embedded.some(text => text.includes('Amber Loom'))).toBe(true);
+    expect(embedded.join('\n')).not.toMatch(privateMarkers);
+    expect(await f.get('/api/v1/search?q=Amber')).toMatchObject({ mode: 'hybrid', items: expect.arrayContaining([expect.objectContaining({ id: id(1) })]) });
+    const after = await f.request(dossier, 'guest', 'GET', undefined, { 'If-None-Match': etag });
+    expect(after.status).toBe(200);
+    expect(after.headers.get('ETag')).not.toBe(etag);
+    const unchanged = await f.request(dossier, 'guest', 'GET', undefined, { 'If-None-Match': after.headers.get('ETag')! });
+    expect(unchanged.status).toBe(304);
+    for (const response of [after, await signed(dossier, member), await f.request('/e/amber-loom.md'), await f.request('/og/amber-loom.svg'),
+      await f.request('/e/amber-loom', 'bot'), await f.rpc('get_entry', { slug: 'amber-loom' }), await signed('/api/v1/svc/export?tier=public', exporter)]) {
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      for (const canary of [source, sighting, fact, title, paraphrase, value]) expect(text).not.toContain(canary);
+    }
+    const privateDump = await signed('/api/v1/svc/export', exporter);
+    expect(privateDump.status).toBe(200);
+    expect(await privateDump.text()).toContain(value);
+    expect(await (await signed(dossier, owner)).text()).toContain(sighting);
+  });
+
+  it('exposes a generalized source stub without revealing its series or relationships', async () => {
+    const f = fixture();
+    const series = id(920), source = id(921), sighting = id(922);
+    f.db.exec(`INSERT INTO source_series (id,label,visibility,shape) VALUES ('${series}','CANARY_OWNER_SERIES','owner','mailbox');
+      INSERT INTO sources (id,kind,title,series_id,visibility,public_stub) VALUES ('${source}','article','CANARY_OWNER_MAIL_SOURCE','${series}','public','Sample public excerpt');
+      INSERT INTO sightings (id,source_id,entry_id,seen_at,paraphrase,visibility) VALUES ('${sighting}','${source}','${id(1)}','2026-12-16','CANARY_OWNER_MAIL_SIGHTING','public');`);
+    const guest = await f.get('/api/v1/sources/' + source);
+    expect(guest).toEqual({ id: source, kind: 'other', title: 'Private source', summary: 'Sample public excerpt', visibility: 'public', is_stub: true, sightings: [] });
+    expect((await f.request('/api/v1/sightings/' + sighting, 'member')).status).toBe(404);
+    const owner = await f.get('/api/v1/sources/' + source, 'owner');
+    expect(owner).toMatchObject({ title: 'CANARY_OWNER_MAIL_SOURCE', series: { id: series }, sightings: [{ id: sighting }] });
+    const exported = await (await f.request('/api/v1/svc/export?tier=public', 'backup')).text();
+    expect(exported).toContain('Sample public excerpt');
+    expect(exported).not.toContain(sighting);
+    expect(exported).not.toContain(series);
+    expect(exported).not.toMatch(/CANARY_OWNER_MAIL|CANARY_OWNER_SERIES/);
+  });
+
+  it('isolates both users during updates, deletion attempts, and private feed rendering', async () => {
+    const f = fixture();
+    const entry = id(1);
+    const known = '/api/v1/me/';
+    expect((await f.request(known + 'states/' + entry, 'member', 'PUT', { state: 'implemented' })).status).toBe(200);
+    expect((await f.request(known + 'states/' + entry, 'other', 'PUT', { state: 'rejected' })).status).toBe(200);
+    expect((await f.request(known + 'notes/' + entry, 'other', 'PUT', { note: 'CANARY_OTHER_NOTE_WRITE' })).status).toBe(200);
+    expect((await f.request(known + 'watches/' + entry, 'member', 'PUT', { triggers: ['ring'] })).status).toBe(200);
+    expect((await f.request(known + 'watches/' + entry, 'other', 'PUT', { triggers: ['version'] })).status).toBe(200);
+    const preset = await (await f.request(known + 'presets', 'other', 'POST', { name: 'CANARY_OTHER_PRESET_WRITE', query: {} })).json() as { id: string };
+    for (const [resource, key] of [['notes', entry], ['states', entry], ['watches', entry], ['presets', preset.id]]) {
+      expect((await f.request(known + resource + '/' + key, 'member', 'DELETE')).status).toBe(200);
+    }
+    expect(await f.get(known + 'states', 'other')).toMatchObject({ items: [expect.objectContaining({ state: 'rejected' })] });
+    expect(await f.get(known + 'watches', 'other')).toMatchObject({ items: [expect.objectContaining({ triggers: '["version"]' })] });
+    expect(await (await f.request(known + 'notes', 'other')).text()).toContain('CANARY_OTHER_NOTE_WRITE');
+    expect(await (await f.request(known + 'presets', 'other')).text()).toContain('CANARY_OTHER_PRESET_WRITE');
+    expect(await (await f.request(known + 'notes', 'member')).text()).not.toContain('CANARY_OTHER_NOTE_WRITE');
+    const member = await (await f.request(known + 'feed-token', 'member', 'POST', {})).json() as { token: string };
+    const other = await (await f.request(known + 'feed-token', 'other', 'POST', {})).json() as { token: string };
+    expect(member.token === other.token).toBe(false);
+    for (const [caller, token] of [['member', other.token], ['other', member.token]] as const) {
+      const response = await worker.fetch(new Request('http://localhost' + known + 'feed.atom?token=' + token, {
+        headers: { 'X-Intel-Dev-User': 'sample-' + caller },
+      }), f.env);
+      expect(response.status).toBe(401);
+    }
   });
 });

@@ -42,8 +42,7 @@ function wrangler(config, state, args) {
 }
 
 async function local() {
-  await fonts();
-  if (command === 'fonts') return;
+  if (command === 'fonts') return fonts();
   if (!['dev', 'seed'].includes(command)) throw new Error('Use dev, seed, or fonts');
   const settingsFile = perUserConfig();
   const state = process.env.INTEL_LOCAL_STATE || join(settingsFile, '..', 'local-state');

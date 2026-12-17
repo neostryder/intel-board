@@ -522,6 +522,29 @@
     "source": {
       "type": "object",
       "additionalProperties": false,
+      "if": {
+        "required": ["is_stub"],
+        "properties": { "is_stub": { "const": true } }
+      },
+      "then": {
+        "properties": {
+          "kind": { "const": "other" },
+          "title": { "const": "Private source" },
+          "visibility": { "const": "public" },
+          "url": false,
+          "channel_or_author": false,
+          "published_at": false,
+          "reliability_note": false,
+          "duration_seconds": false,
+          "language": false,
+          "extraction_method": false,
+          "reach_state": false,
+          "series": false,
+          "hit_rate": false,
+          "links": false,
+          "sightings": { "type": "array", "maxItems": 0 }
+        }
+      },
       "required": [
         "id",
         "kind",
@@ -531,6 +554,7 @@
         "sightings"
       ],
       "properties": {
+        "is_stub": { "const": true },
         "id": {
           "$ref": "#/$defs/id"
         },
