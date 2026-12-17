@@ -67,13 +67,13 @@ export async function discovery(scope: RequestScope, reader: Reader) {
   if (pathname === '/llms.txt' || pathname === '/llms-full.txt') return send(guide + (pathname === '/llms-full.txt' ? detailGuide : ''), text);
   const publicReader = new Reader(ports.storage, publicPrincipal);
   if (pathname === '/sitemap.xml') {
-    const board = await publicReader.board();
-    const paths = ['/', '/sources', '/arenas', ...board.entries.filter(row => row.kind !== 'release').map(row => '/e/' + encode(row.slug)), ...board.arenas.map(row => '/arena/' + encode(row.slug))];
+    const [entries, arenas] = await Promise.all([publicReader.preview('entries'), publicReader.preview('arenas')]);
+    const paths = ['/', '/sources', '/arenas', ...entries.map(row => '/e/' + encode(row.slug)), ...arenas.map(row => '/arena/' + encode(row.slug))];
     return send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + paths.map(path => '<url><loc>' + escape(origin + path) + '</loc></url>').join('') + '</urlset>', 'application/xml; charset=utf-8');
   }
   const og = pathname.match(/^\/og\/([a-z0-9-]+)\.svg$/);
   if (og) {
-    const row = requireItem((await publicReader.board()).entries.find(row => row.slug === og[1]));
+    const row = requireItem((await publicReader.preview('entries', og[1]))[0]);
     const asset = await ports.env.ASSETS?.fetch(new Request(new URL('/tokens.css', url)));
     const tokens = asset?.ok && asset.headers.get('Content-Type')?.includes('text/css') ? await asset.text() : '';
     return send(renderer.card(String(row.name), String(row.summary), site, String(row.kind), tokens), 'image/svg+xml; charset=utf-8');
@@ -81,15 +81,14 @@ export async function discovery(scope: RequestScope, reader: Reader) {
   const alternate = pathname.match(/^\/e\/([a-z0-9-]+)\.(json|md)$/);
   if (alternate) {
     if (meta) reject(404, 'Route not found');
-    const row = requireItem((await reader.board()).entries.find(row => row.slug === alternate[1]));
+    const row = requireItem((await reader.entryDetails([alternate[1]])).find(item => item.slug === alternate[1]));
     return alternate[2] === 'json' ? send(JSON.stringify(row), jsonType) : send(renderer.markdown(row), text);
   }
   const route = pathname.match(/^\/(e|arena)\/([a-z0-9-]+)$/);
   const topLevel = ['/', '/sources', '/arenas'].includes(pathname);
   if (meta && !topLevel && !route) reject(404, 'Route not found');
   if (!topLevel && !route) return undefined;
-  const board = route ? await publicReader.board() : null;
-  const item = route && board ? (route[1] === 'e' ? board.entries : board.arenas).find(row => row.slug === route[2]) : undefined;
+  const item = route ? (await publicReader.preview(route[1] === 'e' ? 'entries' : 'arenas', route[2]))[0] : undefined;
   if (meta && route && !item) reject(404, 'Record not found');
   if (route && !item) return undefined;
   const title = String(item?.name ?? (pathname === '/sources' ? 'Sources' : pathname === '/arenas' ? 'Arenas' : site));

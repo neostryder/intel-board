@@ -1,13 +1,13 @@
 import type { RequestScope } from './gate';
-import { body, page, reject, requireItem } from './http';
+import { body, reject, requireItem } from './http';
 import { q, setting } from './ports';
 import type { Row } from './ports';
-import { Reader, workflowKey, workflowTables } from './read';
+import { Reader, workflowTables } from './read';
 import type { WorkflowTable } from './read';
+import { idsOf, inIds, readPage } from './read-queries';
 import { guardRanking, rankChanges } from './ranking';
 import { array, record, value } from './rules';
 import type { Table } from './rules';
-import { latestDispositions } from './service';
 import { deliverRouted } from './signals';
 import { mergeLinks } from './supersession';
 import { insert, Writer } from './write';
@@ -23,33 +23,44 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   const { principal, url, request, ports } = scope;
   if (principal.tier !== 'owner' || !principal.user || principal.role) reject(403, 'Owner access is required');
   if (request.method === 'GET' || request.method === 'HEAD') {
-    if (resource === 'submissions') return page(await reader.submissionQueue(), url);
-    if (resource === 'events') return page(await reader.ownerEvents(), url);
-    if (resource === 'watchlist' || resource === 'decisions') {
-      const latest = await latestDispositions(scope);
-      const board = await reader.board();
-      const proposals = await reader.workflow('proposals');
-      const rows = board.entries.filter(row => {
-        const decision = latest.get(row.id);
-        return resource === 'watchlist' ? decision?.disposition === 'watching' : !decision || ['watching', 'deferred'].includes(String(decision.disposition)) || (decision.disposition === 'picked' && !proposals.some(proposal => proposal.entry_id === row.id));
-      }).map(row => ({ ...row, decision: latest.get(row.id) ?? null, destinations: proposals.filter(proposal => proposal.entry_id === row.id).map(proposal => proposal.destination) }));
-      return page(rows, url);
-    }
-    if (resource === 'candidates') return page((await reader.board()).entries.filter(row => row.stage === 'candidate'), url);
-    if (hasWorkflow(resource)) {
-      const records = await reader.workflowCollection(resource);
-      if (!key) return page(records, url, workflowKey);
-      const item = requireItem(records.find(row => workflowKey(row) === key));
-      if (resource !== 'runs') return item;
-      const [entries, sources, reports, proposals] = await Promise.all([
-        reader.workflow('run_entries'), reader.workflow('run_sources'), reader.workflow('run_reports'), reader.runProposals(String(item.id)),
+    if (resource === 'submissions' && !key) return reader.submissionQueue(url);
+    if (resource === 'events' && !key) return reader.ownerEvents(url);
+    if (['watchlist', 'decisions', 'candidates'].includes(resource) && !key) {
+      const latest = '(SELECT disposition FROM dispositions WHERE entry_id = e.id ORDER BY decided_at DESC, id DESC LIMIT 1)';
+      const filter = resource === 'watchlist' ? latest + " = 'watching'" :
+        `coalesce(${latest}, 'watching') IN ('watching','deferred') OR (${latest} = 'picked'
+          AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.entry_id = e.id))`;
+      const result = await readPage(ports.storage, url, reader.entrySelect(q(resource === 'candidates' ? "e.stage = 'candidate'" : filter)), [{ column: 'id' }]);
+      const items = await reader.entries(result.items);
+      if (resource === 'candidates' || !items.length) return { ...result, items };
+      const ids = idsOf(items);
+      const [decisions, proposals] = await Promise.all([
+        ports.storage.all(q('SELECT * FROM current_dispositions WHERE entry_id ' + inIds, ids)),
+        reader.workflow('proposals', q('r.entry_id ' + inIds, ids)),
       ]);
-      const board = await reader.board();
-      const runEntries = entries.filter(row => row.run_id === item.id);
+      const latestByEntry = new Map(decisions.map(row => [row.entry_id, row]));
+      return { ...result, items: items.map(row => ({ ...row, decision: latestByEntry.get(row.id) ?? null,
+        destinations: proposals.filter(proposal => proposal.entry_id === row.id).map(proposal => proposal.destination) })) };
+    }
+    if (hasWorkflow(resource)) {
+      const run = url.searchParams.get('run_id');
+      const byRun = run && ['run_entries', 'run_sources', 'run_reports'].includes(resource) ? q('r.run_id = ?', run) : undefined;
+      if (!key) return reader.workflowPage(resource, url, byRun);
+      const item = requireItem(await reader.workflowItem(resource, key));
+      if (resource !== 'runs') return item;
+      const runId = String(item.id);
+      const links = q('r.run_id = ?', runId);
+      const [runEntries, runSources, reports, proposals, entries, sources] = await Promise.all([
+        reader.workflow('run_entries', links), reader.workflow('run_sources', links), reader.workflow('run_reports', links), reader.runProposals(runId),
+        ports.storage.all(reader.entrySelect(q('e.id IN (SELECT entry_id FROM run_entries WHERE run_id = ?)', runId))).then(rows => reader.entries(rows)),
+        ports.storage.all(reader.sourceSelect(q('s.id IN (SELECT source_id FROM run_sources WHERE run_id = ?)', runId))).then(rows => reader.sources(rows)),
+      ]);
+      const entriesById = new Map(entries.map(row => [row.id, row]));
+      const sourcesById = new Map(sources.map(row => [row.id, row]));
       return { ...item,
-        entries: runEntries.map(row => ({ ...row, entry: board.entries.find(entry => entry.id === row.entry_id) })),
-        sources: sources.filter(row => row.run_id === item.id).map(row => ({ ...row, source: board.sources.find(source => source.id === row.source_id) })),
-        reports: reports.filter(row => row.run_id === item.id),
+        entries: runEntries.map(row => ({ ...row, entry: entriesById.get(row.entry_id) })),
+        sources: runSources.map(row => ({ ...row, source: sourcesById.get(row.source_id) })),
+        reports,
         proposals,
       };
     }
@@ -102,7 +113,7 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   } else if (resource === 'route' && (key ? request.method === 'PATCH' : request.method === 'POST')) {
     ({ result, delivery } = await writer.route(input, key));
   } else if (resource === 'tricks' && key) {
-    const existing = requireItem((await reader.workflowCollection('tricks')).find(row => workflowKey(row) === key));
+    const existing = requireItem(await reader.workflowItem('tricks', key));
     if (input.entry_id !== undefined && input.entry_id !== existing.entry_id) reject(422, 'A trick belongs to its original entry');
     result = await writer.save('tricks', { trick_status: existing.trick_status, ...input, entry_id: existing.entry_id });
   } else if (['supersede', 'merge'].includes(resource) && key) {

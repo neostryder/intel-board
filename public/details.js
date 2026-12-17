@@ -88,7 +88,7 @@ register('sources', async ({ url: location, signal }) => {
 
 register('source', async ({ parts, signal }) => {
   const row = await api('sources/' + slug(parts[0]), { signal });
-  const entries = await Promise.all([...new Set(row.sightings.map(sighting => sighting.entry_id))].slice(0, 40).map(id => api('entries/' + slug(id), { signal })));
+  const entries = [...new Map(row.sightings.map(sighting => [sighting.entry_id, { slug: sighting.entry_slug, name: sighting.entry_name }])).values()].slice(0, 40);
   return heading(row.title, row.summary) + '<div class="columns">' + panel('Source details',
     '<div class="chips">' + chip(title(row.kind), '/sources?kind=' + slug(row.kind)) + chip(title(row.reach_state || 'reached')) + '</div><p>' + h(row.reliability_note) + '</p><p class="muted">' + h(row.channel_or_author) + ' ' + h(date(row.published_at)) + '</p><p>Hit rate ' + h(row.hit_rate == null ? 'Unmeasured' : Math.round(row.hit_rate * 100) + '%') + '</p>' + (row.series ? '<p>Series: ' + h(row.series.label) + '</p>' : '') + (row.links?.length ? '<h3>Discovered links</h3>' + list(row.links, link => '<a href="' + h(url(link.url)) + '" rel="noreferrer">' + h(link.url) + '</a> ' + chip(title(link.reach_state))) : '') + (row.url ? '<a rel="noreferrer" href="' + h(url(row.url)) + '">Open original source</a>' : ''),
   ) + panel('Mentioned entries', list(entries, entryLink)) + '</div>';

@@ -24,4 +24,4 @@ A theme pack defines a palette with the token names in `tokens.css`, followed by
 
 ## Operating limits
 
-The Reader builds a scoped board view in memory. It fits a local team board and small catalog. Full snapshots still require the full board projection. Open Graph cards are self-contained SVG, which keeps image generation inside Worker limits. Some preview clients accept PNG only. The service stores bounded run attachments as text and does not require object storage.
+Indexed lookups scope dossiers, previews, account records, and activity to their requested IDs or caller. Collection queries apply SQL visibility and catalog filters before paging, and the Reader loads relationships only for the selected rows. Lexical and hybrid search evaluate eligible text and vectors before projecting the result page. Exact totals, arbitrary substring filters, radar positions, and full snapshots can require work proportional to the eligible catalog. Open Graph cards are self-contained SVG. Some preview clients accept PNG only. The service stores bounded run attachments as text.

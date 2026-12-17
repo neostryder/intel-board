@@ -1,5 +1,5 @@
 import type { RequestScope } from './gate';
-import { body, page, reject, representation, requireItem, safeURL, similarity, words } from './http';
+import { body, reject, representation, requireItem, safeURL, similarity, words } from './http';
 import { base64url, escape, q, setting, sha256 } from './ports';
 import type { Row, Value } from './ports';
 import { personalTables, Reader } from './read';
@@ -22,15 +22,15 @@ export async function atom(scope: RequestScope) {
   if (!account || (scope.principal.user && account.user_id !== scope.principal.user)) reject(401, 'A valid feed token is required');
   const user = String(account.user_id);
   const principal = { tier: 'signed_in' as const, user };
-  const board = await new Reader(scope.ports.storage, principal).board();
-  const hits = await scope.ports.storage.all(q(`SELECT event_id AS id FROM watch_hits WHERE user_id = ?
-    UNION SELECT e.id FROM events e JOIN user_states s ON s.entry_id = e.entry_id WHERE s.user_id = ? AND s.state <> 'unseen' AND e.occurred_at >= s.updated_at
-    UNION SELECT id FROM events WHERE user_id = ?`, user, user, user));
-  const ids = new Set(hits.map(row => row.id));
-  const events = board.events.filter(row => ids.has(row.id)).sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at))).slice(0, 50);
+  const reader = new Reader(scope.ports.storage, principal);
+  const query = reader.eventSelect(q(`ev.id IN (SELECT event_id FROM watch_hits WHERE user_id = ?
+    UNION SELECT e.id FROM user_states s JOIN events e ON e.entry_id = s.entry_id WHERE s.user_id = ? AND s.state <> 'unseen' AND e.occurred_at >= s.updated_at
+    UNION SELECT id FROM events WHERE user_id = ?)`, user, user, user));
+  const events = reader.events(await scope.ports.storage.all(q(query.sql + ' ORDER BY ev.occurred_at DESC, ev.id DESC LIMIT 50', ...query.values)));
+  const entries = new Map((await reader.entryLabels(events.flatMap(event => typeof event.entry_id === 'string' ? [event.entry_id] : []))).map(row => [row.id, row]));
   const base = new URL(setting(scope.ports.env, 'SITE_ORIGIN', scope.url.origin)).origin;
   const xml = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${escape(base + '/me')}</id><title>Intel watch activity</title><updated>${escape(events[0]?.occurred_at ?? '1970-01-01T00:00:00Z')}</updated>${events.map(event => {
-    const entry = board.entries.find(row => row.id === event.entry_id);
+    const entry = entries.get(event.entry_id);
     const link = entry ? base + '/e/' + encodeURIComponent(String(entry.slug)) : base + '/changes';
     return `<entry><id>${escape(base + '/changes#' + event.id)}</id><title>${escape(String(event.kind).replaceAll('_', ' ') + (entry ? ': ' + entry.name : ''))}</title><updated>${escape(event.occurred_at)}</updated><link href="${escape(link)}"/></entry>`;
   }).join('')}</feed>`;
@@ -50,7 +50,7 @@ export async function accountRoute(scope: RequestScope, reader: Reader, resource
       const [row] = await ports.storage.all(q('SELECT count(*) AS total FROM submissions WHERE user_id = ? AND created_at >= ?', user, start));
       return { limit: dailyCap(scope), used: row.total };
     }
-    if (table && personalTables.includes(table)) return page(await reader.personal(table), url);
+    if (table && personalTables.includes(table) && !key) return reader.personal(table, url);
     return reject(404, 'Account route not found');
   }
   if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method)) reject(405, 'Method is not supported');
@@ -109,8 +109,7 @@ export async function accountRoute(scope: RequestScope, reader: Reader, resource
     return writer.commit({ ok: true }, data);
   }
   if (table && key && ['states', 'notes', 'watches'].includes(resource ?? '') && ['PUT', 'DELETE'].includes(request.method)) {
-    const board = await reader.board();
-    const entry = requireItem(board.entries.find(row => row.id === key || row.slug === key));
+    const entry = requireItem((await ports.storage.all(reader.entrySelect(q('e.id = ? OR e.slug = ?', key, key))))[0]);
     const id = String(entry.id);
     if (request.method === 'DELETE') writer.add(q('DELETE FROM ' + table + ' WHERE user_id = ? AND entry_id = ?', user, id));
     else {

@@ -62,13 +62,15 @@ export function updateEntryData(ids: string, now: string, dueEvents: string) {
       SELECT a.entry_id, a.key, a.id, b.id FROM entry_facts a JOIN entry_facts b ON a.entry_id = b.entry_id AND a.key = b.key AND a.id < b.id
       WHERE a.entry_id IN (SELECT value FROM json_each(?)) AND a.source_id <> b.source_id
       AND lower(trim(coalesce(a.verified_value,a.value))) <> lower(trim(coalesce(b.verified_value,b.value)))`, ids),
-    q('DELETE FROM entry_fts WHERE entry_id IN (SELECT value FROM json_each(?))', ids),
-    q(`INSERT INTO entry_fts (entry_id, name, summary, tags, facts, source_titles)
-      SELECT e.id, e.name, e.summary, (SELECT group_concat(tag,' ') FROM entry_tags WHERE entry_id = e.id),
+    q(`INSERT OR IGNORE INTO entry_fts_keys (entry_id) SELECT value FROM json_each(?)`, ids),
+    q('DELETE FROM entry_fts WHERE rowid IN (SELECT id FROM entry_fts_keys WHERE entry_id IN (SELECT value FROM json_each(?)))', ids),
+    q(`INSERT INTO entry_fts (rowid, entry_id, name, summary, tags, facts, source_titles)
+      SELECT k.id, e.id, e.name, e.summary, (SELECT group_concat(tag,' ') FROM entry_tags WHERE entry_id = e.id),
         (SELECT group_concat(f.key || ' ' || f.value,' ') FROM entry_facts f WHERE f.entry_id = e.id AND f.visibility = 'public'
           AND (f.source_id IS NULL OR EXISTS (SELECT 1 FROM visible_sources vs WHERE vs.id = f.source_id AND vs.tier = 'public'))),
         (SELECT group_concat(s.title,' ') FROM visible_sightings vs JOIN sources s ON s.id = vs.source_id WHERE vs.entry_id = e.id AND vs.tier = 'public')
-      FROM entries e JOIN visible_entries ve ON ve.id = e.id AND ve.tier = 'public' WHERE e.id IN (SELECT value FROM json_each(?))`, ids),
+      FROM json_each(?) page CROSS JOIN entries e ON e.id = page.value JOIN entry_fts_keys k ON k.entry_id = e.id
+      JOIN visible_entries ve ON ve.id = e.id AND ve.tier = 'public'`, ids),
   ];
 }
 

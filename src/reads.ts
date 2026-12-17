@@ -1,25 +1,20 @@
 import type { RequestScope } from './gate';
 import { cosine, page, reject, requireItem, similarity, words } from './http';
 import { q, setting } from './ports';
-import type { Row } from './ports';
-import { Reader, recheckDue } from './read';
+import type { Row, Value } from './ports';
+import { Reader } from './read';
+import type { WorkflowTable } from './read';
+import { atTier, idsOf, inIds, readPage, sourceAt } from './read-queries';
 import { quadrants, vocab } from './vocab';
 
-export type Board = Awaited<ReturnType<Reader['board']>>;
 const filters: Record<string, string> = { kind: 'kind', ring: 'ring', status: 'house_status', hosting: 'hosting',
   license: 'license_class', maturity: 'maturity', cost: 'cost_class', vendor: 'vendor', modality: 'modality', size: 'size_label', stage: 'stage' };
+const sorts = ['name', 'updated_at', 'first_seen', 'kind', 'ring', 'house_status', 'heat', 'vendor', 'maturity', 'hosting', 'license_class', 'cost_class', 'size_label', 'modality'];
 const rows = (value: unknown) => value as Row[];
-export function searchable(row: Row) {
-  return [
-    row.name, row.summary, row.body_md, row.vendor, row.kind, row.ring, row.maturity, row.license_class, row.modality,
-    ...(row.tags as string[]), ...rows(row.facts).flatMap(fact => [fact.key, fact.value, fact.unit, fact.claimed_value, fact.verified_value]),
-    ...rows(row.sightings).flatMap(sighting => [sighting.source_title, sighting.paraphrase]),
-    ...rows(row.standings).map(standing => standing.arena),
-  ].filter(Boolean).join(' ').normalize('NFKC').toLowerCase();
-}
 const searchTerms = (value: string | null) => (value ?? '').split(',').map(term => term.trim().normalize('NFKC').toLowerCase()).filter(Boolean).slice(0, 20);
 const textFor = (row: Row) => [row.name, row.title, row.description, row.summary, row.channel_or_author].filter(Boolean).join(' ');
-const find = (rows: Row[], id: string) => requireItem(rows.find(row => row.slug === id || row.id === id));
+const find = (items: Row[], id: string) => requireItem(items.find(row => row.slug === id || row.id === id));
+const byId = [{ column: 'id' }];
 
 export function quadrant(scope: RequestScope, kind: string) {
   const input = setting(scope.ports.env, 'KIND_QUADRANTS');
@@ -30,61 +25,128 @@ export function quadrant(scope: RequestScope, kind: string) {
   return quadrants[kind] ?? 'Concepts';
 }
 
-export function filterEntries(scope: RequestScope, entries: Row[], arenas: Row[], semantic = false) {
+function catalog(scope: RequestScope, reader: Reader) {
   const params = scope.url.searchParams;
+  const tier = scope.principal.tier;
+  const filtersSQL = ["e.kind <> 'release'"];
+  const values: Value[] = [];
+  const add = (sql: string, ...args: Value[]) => { filtersSQL.push(sql); values.push(...args); };
+  if (!params.has('stage')) add("e.stage = 'tracked'");
+  for (const [param, column] of Object.entries(filters)) {
+    if (params.has(param)) add(`coalesce(e.${column}, 'null') ${inIds}`, JSON.stringify(params.getAll(param).flatMap(term => term.split(','))));
+  }
+  if (params.has('tag')) add(`NOT EXISTS (SELECT 1 FROM json_each(?) wanted WHERE NOT EXISTS
+    (SELECT 1 FROM entry_tags t WHERE t.entry_id = e.id AND t.tag = wanted.value))`, JSON.stringify(params.getAll('tag')));
+  const arena = params.get('arena');
+  if (arena) add(`EXISTS (SELECT 1 FROM arena_members m JOIN arenas a ON a.id = m.arena_id
+    WHERE m.entry_id = e.id AND (a.id = ? OR a.slug = ?) AND ${atTier(tier, 'm')} AND ${atTier(tier, 'a')})`, arena, arena);
+  const group = params.get('quadrant');
+  if (group) add('e.kind ' + inIds, JSON.stringify(vocab.kind.filter(kind => quadrant(scope, kind) === group)));
+  if (params.get('due') === 'true') add(`e.stage = 'tracked' AND julianday(e.recheck_after) <= julianday(?)
+    AND (e.last_checked IS NULL OR julianday(e.last_checked) < julianday(e.recheck_after))`, scope.ports.clock.now().toISOString());
+
+  const order = params.get('sort') ?? 'name';
+  const column = sorts.includes(order.replace(/^-/, '')) ? order.replace(/^-/, '') : 'name';
+  const descending = order.startsWith('-');
+  const sort = [{ column: 'sort_value', descending, nocase: column !== 'heat' }, ...byId];
   const includes = searchTerms(params.get('include_terms'));
   const excludes = searchTerms(params.get('exclude_terms'));
-  const query = (params.get('q') ?? '').normalize('NFKC').trim().toLowerCase().slice(0, 160);
-  const tags = params.getAll('tag');
-  const arena = params.get('arena');
-  const members = arena ? new Set(arenas.find(row => row.slug === arena || row.id === arena)?.members as string[] | undefined) : null;
-  const kindGroup = params.get('quadrant');
-  const today = scope.ports.clock.now().toISOString();
-  const result = entries.filter(row => {
-    if (row.kind === 'release' || (params.get('stage') === null && row.stage !== 'tracked')) return false;
-    if (Object.entries(filters).some(([param, column]) => params.has(param) && !params.getAll(param).flatMap(v => v.split(',')).includes(String(row[column])))) return false;
-    if (tags.some(tag => !(row.tags as string[]).includes(tag))) return false;
-    if (members && !members.has(String(row.id))) return false;
-    if (kindGroup && quadrant(scope, String(row.kind)) !== kindGroup) return false;
-    if (params.get('due') === 'true' && !recheckDue(row, today)) return false;
-    if (params.has('memory_max') && (row.memory_gb == null || Number(row.memory_gb) > Number(params.get('memory_max')))) return false;
-    const text = searchable(row);
-    return includes.every(term => text.includes(term)) && excludes.every(term => !text.includes(term)) && (semantic || !query || query.split(/\s+/).every(term => text.includes(term)));
-  });
-  const sort = params.get('sort') ?? 'name';
-  const column = sort.replace(/^-/, '');
-  const direction = sort.startsWith('-') ? -1 : 1;
-  const selected = ['name', 'updated_at', 'first_seen', 'kind', 'ring', 'house_status', 'heat', 'vendor', 'maturity', 'hosting', 'license_class', 'cost_class', 'size_label', 'modality'].includes(column) ? column : 'name';
-  return result.sort((a, b) => direction * (selected === 'heat' ? Number(a.heat) - Number(b.heat) : String(a[selected] ?? '').localeCompare(String(b[selected] ?? ''), 'en')) || String(a.id).localeCompare(String(b.id)));
+  const text = (params.get('q') ?? '').normalize('NFKC').trim().toLowerCase().slice(0, 160);
+  const required = text.split(/\s+/).filter(Boolean);
+  const memory = params.has('memory_max');
+  const lexical = includes.length > 0 || excludes.length > 0 || required.length > 0;
+  const select = reader.catalogSelect(q(filtersSQL.join(' AND '), ...values), column, [...includes, ...required], excludes.length > 0, memory);
+  const scan = async (hybrid = false) => {
+    const rows = await scope.ports.storage.all(q(select.sql + ' ORDER BY sort_value' + (column !== 'heat' ? ' COLLATE NOCASE' : '') +
+      (descending ? ' DESC' : '') + ', e.id', ...select.values));
+    return rows.flatMap(row => {
+      const haystack = String(row.search_text ?? '').normalize('NFKC').toLowerCase();
+      const match = required.every(term => haystack.includes(term));
+      if ((!hybrid && !match) || includes.some(term => !haystack.includes(term)) || excludes.some(term => haystack.includes(term))) return [];
+      const size = memory ? reader.memory(row) : null;
+      if (memory && (size == null || Number(size) > Number(params.get('memory_max')))) return [];
+      return [{ row, match }];
+    });
+  };
+  return { select, sort, scan, advanced: lexical || memory };
+}
+
+async function search(scope: RequestScope, reader: Reader) {
+  const { url, ports, principal } = scope;
+  const text = (url.searchParams.get('q') ?? '').trim().slice(0, 160);
+  const tokens = [...words(text)].slice(0, 12);
+  const vector = text ? await ports.embedder.embed(text) : null;
+  const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const allowed = sourceAt(principal.tier, 's');
+  const sourceQuery = q(`SELECT s.id, CASE WHEN ${allowed} THEN s.title ELSE 'Private source' END AS title,
+    CASE WHEN ${allowed} THEN s.summary ELSE s.public_stub END AS summary, CASE WHEN ${allowed} THEN s.channel_or_author END AS channel_or_author
+    FROM sources s WHERE ${allowed} OR nullif(s.public_stub, '') IS NOT NULL ORDER BY s.id`);
+  const [entries, indexed, vectors, arenaRows, sourceRows] = await Promise.all([
+    catalog(scope, reader).scan(Boolean(vector)),
+    tokens.length ? ports.storage.all(q('SELECT entry_id FROM entry_fts WHERE entry_fts MATCH ? ORDER BY rank LIMIT 100',
+      tokens.map(token => '"' + token + '"').join(' AND '))) : [],
+    vector ? ports.storage.all(q(`SELECT b.entry_id, b.vector FROM embeddings b JOIN entries e ON e.id = b.entry_id
+      WHERE b.model = ? AND e.visibility = 'public' AND e.stage = 'tracked'`, setting(ports.env, 'EMBEDDER_MODEL', 'default'))) : [],
+    ports.storage.all(q(`SELECT a.id,a.name,a.description FROM arenas a WHERE ${atTier(principal.tier, 'a')} ORDER BY a.id`)),
+    ports.storage.all(sourceQuery),
+  ]);
+  const indexedIds = new Set(indexed.map(row => row.entry_id));
+  const saved = new Map(vectors.map(row => [row.entry_id, row.vector]));
+  const query = words(text);
+  const ranked = entries.map(({ row, match }) => {
+    const value = row.visibility === 'public' ? saved.get(row.id) : null;
+    const score = vector && value ? cosine(vector, JSON.parse(new TextDecoder().decode(value as ArrayBuffer)) as number[]) : 0;
+    const lexical = text && match ? 1 : 0;
+    return { row, score: Math.max(score, lexical) + similarity(query, words(row.name)) + (lexical && indexedIds.has(row.id) ? .1 : 0) };
+  }).filter(row => !text || row.score > 0.25).sort((a, b) => b.score - a.score).map(row => row.row);
+  const result = page(ranked, url);
+  const matches = (items: Row[]) => idsOf(items.filter(row => terms.every(word => textFor(row).toLowerCase().includes(word))).slice(0, 10));
+  const [items, arenas, sources] = await Promise.all([
+    hydrateEntries(reader, result.items),
+    ports.storage.all(reader.arenaSelect(q('a.id ' + inIds, matches(arenaRows)))).then(items => reader.rankings(items)).then(data => data.arenas),
+    ports.storage.all(reader.sourceSelect(q('s.id ' + inIds, matches(sourceRows)))).then(items => reader.sources(items)),
+  ]);
+  return { ...result, items, arenas, sources, mode: vector ? 'hybrid' : 'lexical' };
+}
+
+async function hydrateEntries(reader: Reader, items: Row[]): Promise<Row[]> {
+  if (!items.length) return [];
+  const entries = new Map((await reader.entryDetails(items.map(row => String(row.id)))).map(row => [row.id, row]));
+  return items.map(row => entries.get(row.id)).filter((row): row is Row => row !== undefined);
 }
 
 export async function publicRead(scope: RequestScope, reader: Reader, path: string[]) {
   const { url, ports, principal } = scope;
   const [resource, key] = path;
-  if (resource === 'vocab' && !key) return { ...vocab, quadrants: Object.fromEntries(vocab.kind.map(kind => [kind, quadrant(scope, kind)])) };
-  if (resource === 'reports') {
-    const reports = await reader.reports();
-    return key ? find(reports, key) : page(reports, url);
-  }
-  const board = await reader.board();
   switch (resource) {
+    case 'vocab':
+      if (key) reject(404, 'Route not found');
+      return { ...vocab, quadrants: Object.fromEntries(vocab.kind.map(kind => [kind, quadrant(scope, kind)])) };
+    case 'reports': {
+      if (key) return requireItem(reader.reportRows(await ports.storage.all(reader.reportSelect(q('r.id = ?', key))))[0]);
+      const result = await readPage(ports.storage, url, reader.reportSelect(), byId);
+      return { ...result, items: reader.reportRows(result.items) };
+    }
     case 'entries': {
       if (key) {
-        const entry = find(board.entries, key);
+        const entry = find(await reader.entryDetails([key]), key);
         if (principal.tier !== 'owner') return entry;
-        const groups = await Promise.all(['dispositions', 'leverage', 'entry_needs', 'proposals', 'external_refs', 'tricks', 'measurements', 'fit_assessments', 'unlocks'].map(async name => [
-          name, (await reader.workflow(name as 'dispositions')).filter(row => row.entry_id === entry.id || row.technique_id === entry.id),
-        ]));
-        const needs = await reader.workflow('needs');
-        return { ...entry, ...Object.fromEntries(groups), needs: needs.filter(need => (groups[2][1] as Row[]).some(link => link.need_id === need.id)) };
+        const details: WorkflowTable[] = ['dispositions', 'leverage', 'entry_needs', 'proposals', 'external_refs', 'tricks', 'measurements', 'fit_assessments', 'unlocks'];
+        const groups = await Promise.all(details.map(async name => [name, await reader.workflow(name,
+          q('r.' + (name === 'unlocks' ? 'technique_id' : 'entry_id') + ' = ?', String(entry.id)))]));
+        const needs = await reader.workflow('needs', q('r.id IN (SELECT need_id FROM entry_needs WHERE entry_id = ?)', String(entry.id)));
+        return { ...entry, ...Object.fromEntries(groups), needs };
       }
-      const result = page(filterEntries(scope, board.entries, board.arenas), url);
+      const listing = catalog(scope, reader);
+      const result = listing.advanced ? page((await listing.scan()).map(item => item.row), url) : await readPage(ports.storage, url, listing.select, listing.sort);
       const fields = url.searchParams.get('fields')?.split(',').filter(Boolean);
+      const simple = fields?.every(field => ['id', 'slug', 'name', 'kind', 'ring', 'summary', 'visibility', 'heat'].includes(field));
+      result.items = simple ? result.items : await hydrateEntries(reader, result.items);
       if (fields) result.items = result.items.map(row => Object.fromEntries(Object.entries(row).filter(([field]) => field === 'id' || fields.includes(field))));
       return result;
     }
     case 'radar': {
-      const entries = filterEntries(scope, board.entries, board.arenas).map(row => ({
+      const entries = (await catalog(scope, reader).scan()).map(({ row }) => ({
         id: row.id, slug: row.slug, name: row.name, kind: row.kind, ring: row.ring, summary: row.summary,
         quadrant: quadrant(scope, String(row.kind)), heat: row.heat,
       }));
@@ -93,48 +155,40 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       return { entries, rings, quadrants: counts };
     }
     case 'sources': {
+      if (key) return requireItem((await reader.sources(await ports.storage.all(reader.sourceSelect(q('s.id = ?', key))), true))[0]);
       const kinds = url.searchParams.getAll('kind');
-      return key ? find(board.sources, key) : page(board.sources.filter(row => !kinds.length || kinds.includes(String(row.kind))), url);
+      const kind = `CASE WHEN ${sourceAt(principal.tier, 's')} THEN s.kind ELSE 'other' END`;
+      const result = await readPage(ports.storage, url, reader.sourceSelect(kinds.length ? q(kind + ' ' + inIds, JSON.stringify(kinds)) : undefined), byId);
+      return { ...result, items: await reader.sources(result.items) };
     }
-    case 'sightings': return key ? find(board.sightings, key) : page(board.sightings.filter(row => !url.searchParams.has('entry') || row.entry_id === url.searchParams.get('entry')), url);
-    case 'arenas': return key ? find(board.arenas, key) : page(board.arenas, url);
+    case 'sightings': {
+      if (key) return requireItem(reader.sightings(await ports.storage.all(reader.sightingSelect(q('s.id = ?', key))))[0]);
+      const entry = url.searchParams.get('entry');
+      const result = await readPage(ports.storage, url, reader.sightingSelect(entry === null ? undefined : q('s.entry_id = ?', entry)), byId);
+      return { ...result, items: reader.sightings(result.items) };
+    }
+    case 'arenas': {
+      if (key) return requireItem((await reader.rankings(await ports.storage.all(reader.arenaSelect(q('a.id = ? OR a.slug = ?', key, key))))).arenas[0]);
+      const result = await readPage(ports.storage, url, reader.arenaSelect(), byId);
+      return { ...result, items: (await reader.rankings(result.items)).arenas };
+    }
     case 'compare': {
       const ids = [...new Set(url.searchParams.getAll('entries').flatMap(item => item.split(',')).filter(Boolean))];
       if (ids.length < 2 || ids.length > 4) reject(422, 'Compare requires two to four entries');
-      const entries = ids.map(id => find(board.entries, id));
+      const selected = await reader.entryDetails(ids);
+      const entries = ids.map(id => find(selected, id));
       return { entries, fact_keys: [...new Set(entries.flatMap(entry => rows(entry.facts).map(fact => fact.key)))],
         criteria: [...new Set(entries.flatMap(entry => rows(entry.standings).flatMap(standing => rows(standing.scores).map(score => score.criterion))))] };
     }
-    case 'search': {
-      const text = (url.searchParams.get('q') ?? '').trim().slice(0, 160);
-      const query = words(text);
-      const vector = text ? await ports.embedder.embed(text) : null;
-      const entries = filterEntries(scope, board.entries, board.arenas, Boolean(vector));
-      const tokens = [...query].slice(0, 12);
-      const indexed = tokens.length ? await ports.storage.all(q('SELECT entry_id FROM entry_fts WHERE entry_fts MATCH ? ORDER BY rank LIMIT 100',
-        tokens.map(token => '"' + token + '"').join(' AND '))) : [];
-      const indexedIds = new Set(indexed.map(row => row.entry_id));
-      const vectors = vector ? await ports.storage.all(q('SELECT entry_id, vector FROM embeddings WHERE model = ?', setting(ports.env, 'EMBEDDER_MODEL', 'default'))) : [];
-      const byId = new Map(vectors.map(row => [row.entry_id, row.vector]));
-      const ranked = entries.map(entry => {
-        const saved = byId.get(entry.id);
-        // The index contains public text. Private search uses the caller's lexical view.
-        const score = vector && saved && entry.visibility === 'public' ? cosine(vector, JSON.parse(new TextDecoder().decode(saved as ArrayBuffer)) as number[]) : 0;
-        const lexical = text && text.toLowerCase().split(/\s+/).every(word => searchable(entry).includes(word)) ? 1 : 0;
-        return { entry, score: Math.max(score, lexical) + similarity(query, words(entry.name)) + (lexical && indexedIds.has(entry.id) ? .1 : 0) };
-      }).filter(row => !text || row.score > 0.25).sort((a, b) => b.score - a.score).map(row => row.entry);
-      const match = (row: Row) => !text || text.toLowerCase().split(/\s+/).every(word => textFor(row).toLowerCase().includes(word));
-      return { ...page(ranked, url), arenas: board.arenas.filter(match).slice(0, 10), sources: board.sources.filter(match).slice(0, 10), mode: vector ? 'hybrid' : 'lexical' };
-    }
+    case 'search': return search(scope, reader);
     case 'feed':
     case 'changes': {
-      const account = principal.user && !url.searchParams.has('since') ? await reader.account() : null;
-      const since = url.searchParams.get('since') ?? (url.searchParams.get('visit') === 'true' ? String(account?.last_visit ?? '') : '');
-      let items = board.events.filter(row => String(row.occurred_at) > since);
-      if (principal.user && url.searchParams.get('watch') === 'true') items = await reader.watchedEvents(items);
-      return page(items.sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)) || String(b.id).localeCompare(String(a.id))), url);
+      const visit = url.searchParams.get('visit') === 'true';
+      const account = principal.user && visit && !url.searchParams.has('since') ? await reader.account() : null;
+      const since = url.searchParams.get('since') ?? String(account?.last_visit ?? '');
+      return reader.changes(url, since, url.searchParams.get('watch') === 'true');
     }
-    case 'stats': return { entries: board.entries.filter(row => row.stage === 'tracked' && row.kind !== 'release').length, sources: board.sources.length, arenas: board.arenas.length };
+    case 'stats': return reader.stats();
     default: return reject(404, 'Route not found');
   }
 }

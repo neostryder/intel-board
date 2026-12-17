@@ -7,6 +7,46 @@ import { signals } from '../src/signals';
 import { fixture, id } from './fixture';
 
 describe('board workflows', () => {
+  it('pages personal records, owner queues, and run links beyond the maximum page size', async () => {
+    const f = fixture();
+    const [member] = await f.storage.all(f.q('SELECT user_id FROM user_states LIMIT 1'));
+    const sequence = 'WITH RECURSIVE seq(n) AS (VALUES(3000) UNION ALL SELECT n + 1 FROM seq WHERE n < 3104)';
+    f.db.exec(`${sequence} INSERT INTO entries (id,slug,name,kind,stage,visibility,created_at,updated_at)
+      SELECT printf('%026d',n),'page-' || n,'Sample page ' || n,'tool','tracked','public','2026-12-01','2026-12-01' FROM seq;
+      ${sequence} INSERT INTO sources (id,kind,title,visibility) SELECT printf('%026d',n),'article','Sample source','public' FROM seq;
+      ${sequence} INSERT INTO run_sources (run_id,source_id) SELECT '${id(801)}',printf('%026d',n) FROM seq;
+      ${sequence} INSERT INTO run_entries (run_id,entry_id) SELECT '${id(801)}',printf('%026d',n) FROM seq;
+      ${sequence} INSERT INTO dispositions (id,entry_id,disposition,decided_by,decided_at)
+        SELECT printf('%026d',n),printf('%026d',n),'watching','sample','2026-12-01' FROM seq;
+      ${sequence} INSERT INTO proposals (id,entry_id,destination,disposition)
+        SELECT printf('%026d',n),printf('%026d',n),'Sample destination','watch' FROM seq;
+      ${sequence} INSERT INTO proposal_runs (proposal_id,run_id) SELECT printf('%026d',n),'${id(801)}' FROM seq;
+      ${sequence} INSERT INTO user_states SELECT '${member.user_id}',printf('%026d',n),'reviewed','2026-12-01' FROM seq;
+      ${sequence} INSERT INTO user_notes SELECT '${member.user_id}',printf('%026d',n),'Sample note','2026-12-01' FROM seq;
+      ${sequence} INSERT INTO watches SELECT '${member.user_id}',printf('%026d',n),'["status"]' FROM seq;
+      ${sequence} INSERT INTO saved_presets SELECT printf('%026d',n),'${member.user_id}','entries','Sample preset','{}' FROM seq;
+      ${sequence} INSERT INTO submissions (id,user_id,state,created_at)
+        SELECT printf('%026d',n),'${member.user_id}','queued','2026-12-01' FROM seq;`);
+    for (const [caller, routes] of [
+      ['member', ['me/states', 'me/notes', 'me/watches', 'me/presets', 'me/submissions']],
+      ['owner', ['owner/watchlist', 'owner/decisions', 'owner/run_entries', 'owner/run_sources', 'owner/submissions']],
+    ] as const) for (const route of routes) {
+      const link = '/api/v1/' + route + '?limit=100';
+      const first = await f.get(link, caller);
+      expect(first.items, route).toHaveLength(100);
+      expect(first.next_cursor, route).toBeTruthy();
+      const second = await f.get(link + '&cursor=' + encodeURIComponent(String(first.next_cursor)), caller);
+      expect.soft(second.items, route).toHaveLength(Number(first.total) - 100);
+      expect.soft(second.next_cursor, route).toBeNull();
+      const entries = [...first.items as Record<string, unknown>[], ...second.items as Record<string, unknown>[]];
+      expect.soft(new Set(entries.map(row => row.key ?? row.id ?? row.entry_id)).size, route).toBe(first.total);
+    }
+    const counts = await f.get('/api/v1/owner/runs?limit=1', 'owner');
+    expect(counts.items).toEqual([expect.objectContaining({ id: id(801), source_count: 106, proposals_routed: 105 })]);
+    const run = await f.get('/api/v1/owner/run_entries?run_id=' + id(801), 'owner');
+    expect(run.total).toBe(106);
+  });
+
   it('requires verification, supports ETags, and applies the service gate', async () => {
     const f = fixture();
     expect(await (await f.request('/', 'fresh')).text()).toContain('Verify access');

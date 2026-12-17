@@ -12,6 +12,7 @@
 ### Changed
 
 - [public] The repository scaffold now runs a native web app and a local Worker with fictional seed data.
+- [public] Requests load their own visible records, and collection pages hydrate only their selected entries.
 
 ### Fixed
 
@@ -27,6 +28,7 @@
 - [signed_in] The activity ribbon matches watch triggers as soon as a visible event is written.
 - [public] Source kinds and visible arena membership filter the full result before pagination.
 - [owner] Composite workflow collections have stable cursors and detail keys.
+- [signed_in] States, notes, and watches can advance past the first page.
 - [owner] Record guards validate fit, needs, releases, watch rules, and supersession relationships.
 - [service] Submission assessment records one result and supports explicit private drafts. Exact URL deduplication searches the full ledger and the catalog.
 - [service] The Git exporter validates the entire snapshot before writing and encodes reserved Windows basenames.

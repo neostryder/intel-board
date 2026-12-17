@@ -55,8 +55,47 @@ describe('adapter contracts', () => {
       await signals(adapters({ DB: db as unknown as D1, LOCAL_DEV: 'true', CLOCK: 'fixed', FIXED_TIME: '2026-12-17T12:00:00Z' }));
       expect(Number((await storage.all(q('SELECT heat_public FROM entry_signals WHERE entry_id = ?', entry)))[0].heat_public)).toBeGreaterThan(0);
       expect(await storage.all(q("SELECT id FROM events WHERE kind = 'recheck_due'"))).toHaveLength(1);
+
+      await db.prepare(`WITH RECURSIVE seq(n) AS (VALUES(10) UNION ALL SELECT n+1 FROM seq WHERE n < 3010)
+        INSERT INTO entries (id, slug, name, kind, visibility, stage, created_at, updated_at)
+        SELECT printf('%026d',n), 'board-' || n, 'Sample board ' || n, 'tool',
+          CASE WHEN n % 3 = 0 THEN 'owner' ELSE 'public' END,
+          CASE WHEN n % 3 = 0 THEN 'candidate' ELSE 'tracked' END, '2026-12-01', '2026-12-01' FROM seq`).run();
+      await db.prepare(`INSERT INTO entry_tags (entry_id,tag) SELECT id,'sample' FROM entries WHERE id <> ?`).bind(entry).run();
+      await db.prepare(`INSERT INTO sightings (id,source_id,entry_id,seen_at,visibility)
+        SELECT id,?,id,'2026-12-01','public' FROM entries WHERE id BETWEEN '00000000000000000000000010' AND '00000000000000000000000069'`).bind(source).run();
+      const f = fixture();
+      const calls = { statements: 0, rows: 0 };
+      ports.storage.register('measured-d1', () => ({
+        async all<T extends Record<string, unknown>>(query: ReturnType<typeof q>) {
+          const result = await db.prepare(query.sql).bind(...query.values).all<T>();
+          calls.statements++;
+          calls.rows += result.meta.rows_read;
+          return result.results;
+        },
+        batch: storage.batch,
+      }));
+      f.env.STORAGE = 'measured-d1';
+      await f.request('/api/v1/vocab');
+      for (const [path, caller, rowBudget] of [
+        ['/api/v1/entries/' + entry, 'guest', 60], ['/api/v1/entries?limit=10', 'guest', 2600],
+        ['/api/v1/search?q=sample&limit=10', 'guest', 5000], ['/api/v1/sources/' + source, 'guest', 220],
+        ['/api/v1/changes?limit=10', 'guest', 20], ['/api/v1/owner/candidates?limit=10', 'owner', 1500],
+        ['/api/v1/me/notes', 'member', 8], ['/og/sample.svg', 'bot', 4],
+      ] as const) {
+        calls.statements = calls.rows = 0;
+        const response = await f.request(path, caller);
+        expect(response.status, path).toBe(200);
+        expect(calls.statements, path).toBeLessThanOrEqual(50);
+        expect(calls.rows, path).toBeLessThanOrEqual(rowBudget);
+        if (path === '/api/v1/sources/' + source) {
+          expect(await response.json()).toMatchObject({ sightings: expect.arrayContaining([expect.objectContaining({
+            entry_id: entry, entry_slug: 'sample', entry_name: 'Sample',
+          })]) });
+        }
+      }
     } finally { await instance.dispose(); }
-  });
+  }, 30_000);
 
   it('supports HTTP and local adapters with bounded, validated payloads', async () => {
     const f = fixture();

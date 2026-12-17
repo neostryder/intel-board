@@ -108,8 +108,11 @@ export async function signals(ports: Adapters) {
 async function updateEmbeddings(ports: Adapters) {
   const { storage, embedder } = ports;
   const model = setting(ports.env, 'EMBEDDER_MODEL', 'default');
+  const key = 'embeddings:' + model;
+  const [cursor] = await storage.all(q('SELECT value FROM kv WHERE key = ?', key));
+  const after = String(cursor?.value ?? '');
   const pending = await storage.all(q(`SELECT e.id, e.name, e.summary FROM entries e JOIN visible_entries ve ON ve.id = e.id AND ve.tier = 'public'
-    WHERE NOT EXISTS (SELECT 1 FROM embeddings b WHERE b.entry_id = e.id AND b.model = ?) ORDER BY e.id LIMIT 4`, model));
+    WHERE e.id > ? AND NOT EXISTS (SELECT 1 FROM embeddings b WHERE b.entry_id = e.id AND b.model = ?) ORDER BY e.id LIMIT 4`, after, model));
   for (const entry of pending) {
     const name = String(entry.name);
     const summary = String(entry.summary);
@@ -119,4 +122,6 @@ async function updateEmbeddings(ports: Adapters) {
       WHERE e.id = ? AND e.name = ? AND e.summary = ? ON CONFLICT(entry_id, model) DO NOTHING`,
     model, new TextEncoder().encode(JSON.stringify(vector)).buffer, String(entry.id), name, summary)]);
   }
+  await storage.batch([q('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE kv.value = ?',
+    key, pending.length === 4 ? String(pending.at(-1)?.id) : '', after)]);
 }

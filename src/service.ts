@@ -2,7 +2,8 @@ import type { RequestScope } from './gate';
 import { body, page, reject, requireItem } from './http';
 import { q } from './ports';
 import type { Row } from './ports';
-import { Reader, recheckDue } from './read';
+import { Reader } from './read';
+import { inIds } from './read-queries';
 import { array, record, value } from './rules';
 import type { Table } from './rules';
 import { validateServiceBody } from './service-schema';
@@ -20,13 +21,10 @@ export async function serviceRead(scope: RequestScope, resource: string) {
   const { principal, ports, url } = scope;
   if (!principal.role) reject(401, 'Service authentication required');
   const reader = new Reader(ports.storage, principal);
-  if (resource === 'changes') {
-    const { events } = await reader.board();
-    return page(events.filter(event => String(event.occurred_at) > (url.searchParams.get('since') ?? '')).sort((a, b) => String(a.id).localeCompare(String(b.id))), url);
-  }
+  if (resource === 'changes') return reader.changes(url, url.searchParams.get('since') ?? '', false, true);
   if (principal.role === 'reader') reject(403, 'This service role cannot read the resource');
   if (resource === 'pending-submissions' && principal.role === 'ingest') {
-    return page(await reader.approvedSubmissions(), url);
+    return reader.submissionQueue(url, true);
   }
   if (resource === 'runs' && principal.role === 'ingest') {
     const number = url.searchParams.get('number');
@@ -43,47 +41,68 @@ export async function serviceRead(scope: RequestScope, resource: string) {
   }
   if (resource === 'dispositions') {
     const since = url.searchParams.get('since') ?? '';
-    return page((await reader.workflow('dispositions')).filter(row => String(row.decided_at) > since).sort((a, b) => String(a.id).localeCompare(String(b.id))), url);
+    return reader.workflowPage('dispositions', url, q('r.decided_at > ?', since));
   }
   if (resource === 'carryover') {
     const now = ports.clock.now().toISOString();
-    const { entries } = await reader.board();
-    const dispositions = await latestDispositions(scope);
-    const links = await reader.workflow('run_entries');
-    const unresolved = new Set((await reader.unresolvedRuns()).map(row => row.run_id + ':' + row.entry_id));
+    const due = "e.stage = 'tracked' AND julianday(e.recheck_after) <= julianday(?) AND (e.last_checked IS NULL OR julianday(e.last_checked) < julianday(e.recheck_after))";
+    const [runs, unresolved, watching, rechecks] = await Promise.all([
+      reader.workflow('runs', q("r.status IN ('open','partial')")), reader.unresolvedRuns(),
+      ports.storage.all(q("SELECT * FROM current_dispositions WHERE disposition = 'watching' AND julianday(trigger_at) <= julianday(?)", now)),
+      ports.storage.all(reader.entrySelect(q(due, now))),
+    ]);
+    const ids = JSON.stringify([...new Set([...unresolved.map(row => row.entry_id), ...rechecks.map(row => row.id)])]);
+    const entries = new Map((await ports.storage.all(reader.entrySelect(q('e.id ' + inIds, ids))).then(rows => reader.entries(rows))).map(row => [row.id, row]));
+    const undecided = new Map<unknown, Row[]>();
+    for (const link of unresolved) {
+      const group = undecided.get(link.run_id) ?? [];
+      const entry = entries.get(link.entry_id);
+      if (entry) group.push(entry);
+      undecided.set(link.run_id, group);
+    }
     return {
-      runs: (await reader.workflow('runs')).filter(row => ['open', 'partial'].includes(String(row.status))).map(run => ({
-        ...run, undecided: links.filter(link => link.run_id === run.id && unresolved.has(link.run_id + ':' + link.entry_id)).map(link => entries.find(entry => entry.id === link.entry_id)),
-      })),
-      watching: [...dispositions.values()].filter(row => row.disposition === 'watching' && Date.parse(String(row.trigger_at)) <= Date.parse(now)),
-      rechecks: entries.filter(row => recheckDue(row, now)),
+      runs: runs.map(run => ({ ...run, undecided: undecided.get(run.id) ?? [] })), watching,
+      rechecks: rechecks.flatMap(row => entries.get(row.id) ?? []),
     };
   }
   if (resource === 'supersession-candidates') {
-    const { entries } = await reader.board();
     const candidates: Row[] = [];
-    const tracked = entries.filter(row => row.stage === 'tracked' && row.kind !== 'release' && !row.superseded_by);
     const run = url.searchParams.get('run_id');
     const touched = run ? new Set((await reader.runEntryIds(String(value('id', run)))).map(row => row.entry_id)) : null;
-    const incoming = entries.filter(row => row.stage !== 'archived' && row.kind !== 'release' && !row.superseded_by && (!touched || touched.has(row.id)));
+    const [entries, { standings }] = await Promise.all([
+      ports.storage.all(q(`SELECT id, vendor, family, version, stage, memory_gb FROM entries
+        WHERE stage <> 'archived' AND kind <> 'release' AND superseded_by IS NULL AND (family IS NOT NULL OR memory_gb IS NOT NULL)`)),
+      ports.storage.all(reader.arenaSelect()).then(rows => reader.rankings(rows, false)),
+    ]);
     const familyKey = (row: Row) => row.vendor && row.family ? JSON.stringify([String(row.vendor).toLowerCase(), String(row.family).toLowerCase()]) : null;
-    for (const newer of incoming) {
-      for (const older of tracked) {
-        if (older.id === newer.id) continue;
-        const family = familyKey(older) && familyKey(older) === familyKey(newer) && newerVersion(newer.version, older.version);
-        const peer = newer.memory_gb != null && older.memory_gb != null && Number(newer.memory_gb) <= Number(older.memory_gb) &&
-          (newer.standings as Row[]).some(a => (older.standings as Row[]).some(b => a.slug === b.slug && Number(a.rank) < Number(b.rank)));
-        if (family || peer) candidates.push({ id: newer.id + ':' + older.id, newer: newer.id, older: older.id, basis: family ? 'family_version' : 'arena_footprint' });
+    const families = new Map<unknown, Row[]>();
+    const ranked = new Map<unknown, { entry: Row; rank: number }[]>();
+    for (const entry of entries.filter(row => row.stage === 'tracked')) {
+      const family = familyKey(entry);
+      if (family) {
+        const group = families.get(family) ?? [];
+        group.push(entry);
+        families.set(family, group);
       }
+      if (entry.memory_gb != null) for (const rank of standings.get(entry.id) ?? []) {
+        const group = ranked.get(rank.slug) ?? [];
+        group.push({ entry, rank: Number(rank.rank) });
+        ranked.set(rank.slug, group);
+      }
+    }
+    for (const newer of entries.filter(row => !touched || touched.has(row.id))) {
+      const matches = new Map<unknown, string>();
+      if (newer.memory_gb != null) for (const rank of standings.get(newer.id) ?? []) {
+        for (const peer of ranked.get(rank.slug) ?? []) {
+          if (Number(rank.rank) < peer.rank && Number(newer.memory_gb) <= Number(peer.entry.memory_gb)) matches.set(peer.entry.id, 'arena_footprint');
+        }
+      }
+      for (const older of families.get(familyKey(newer)) ?? []) if (newerVersion(newer.version, older.version)) matches.set(older.id, 'family_version');
+      for (const [older, basis] of matches) candidates.push({ id: newer.id + ':' + older, newer: newer.id, older, basis });
     }
     return page(candidates.sort((a, b) => String(a.id).localeCompare(String(b.id))), url);
   }
   return reject(404, 'Service route not found');
-}
-
-export async function latestDispositions(scope: RequestScope) {
-  const rows = await scope.ports.storage.all(q('SELECT * FROM current_dispositions'));
-  return new Map(rows.map(row => [row.entry_id, row]));
 }
 
 export async function serviceWrite(scope: RequestScope, resource: string, id?: string, payload?: Row) {
