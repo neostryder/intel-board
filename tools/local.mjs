@@ -4,11 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { perUserConfig } from './runtime.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const require = createRequire(import.meta.url);
 const command = process.argv[2];
 const fontPackages = {
   'cormorant-garamond': ['600-italic', '700-italic'],
@@ -30,7 +28,7 @@ async function fonts() {
 
 function wrangler(config, state, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [require.resolve('wrangler/bin/wrangler.js'), ...args, '--config', config, '--persist-to', state], {
+    const child = spawn(process.execPath, [join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), ...args, '--config', config, '--persist-to', state], {
       cwd: root, stdio: 'inherit', windowsHide: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
     });
     child.on('error', reject);
@@ -71,7 +69,7 @@ async function local() {
     dev: { ip: 'localhost', port }, vars,
   };
   const secretPath = join(configDir, '.dev.vars');
-  await writeFile(secretPath, Object.entries(settings.vars).map(([name, value]) => name + '=' + JSON.stringify(value)).join('\n'), { mode: 0o600 });
+  await writeFile(secretPath, Object.entries(settings.vars).map(([name, value]) => name + '=' + (value.includes("'") ? JSON.stringify(value) : "'" + value + "'")).join('\n'), { mode: 0o600 });
   delete settings.vars;
   await writeFile(config, JSON.stringify(settings));
   await wrangler(config, state, ['d1', 'migrations', 'apply', 'intel', '--local']);
