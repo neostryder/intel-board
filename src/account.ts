@@ -50,7 +50,14 @@ export async function accountRoute(scope: RequestScope, reader: Reader, resource
       const [row] = await ports.storage.all(q('SELECT count(*) AS total FROM submissions WHERE user_id = ? AND created_at >= ?', user, start));
       return { limit: dailyCap(scope), used: row.total };
     }
-    if (table && personalTables.includes(table)) return page(await reader.personal(table), url);
+    if (table && personalTables.includes(table)) {
+      const rows: Row[] = await reader.personal(table);
+      const entry = url.searchParams.get('entry');
+      const state = url.searchParams.get('state');
+      if (table === 'submissions') return page(rows.filter(row => (!key || row.id === key) && (!state || row.state === state)), url);
+      if (entry && ['user_states', 'user_notes', 'watches'].includes(table)) return page(rows.filter(row => row.entry_id === entry), url);
+      return page(rows, url);
+    }
     return reject(404, 'Account route not found');
   }
   if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method)) reject(405, 'Method is not supported');

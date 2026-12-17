@@ -120,8 +120,8 @@ export function cookies(request: Request) {
   }));
 }
 
-export function problem(status: number, title: string, headers?: HeadersInit) {
-  return new Response(JSON.stringify({ type: 'about:blank', title, status, ...(status === 403 ? { verification: '/__human/verify' } : {}) }), {
+export function problem(status: number, title: string, headers?: HeadersInit, verification = false) {
+  return new Response(JSON.stringify({ type: 'about:blank', title, status, ...(verification ? { verification: '/__human/verify' } : {}) }), {
     status, headers: { ...Object.fromEntries(new Headers(headers)), 'Content-Type': 'application/problem+json', 'Cache-Control': 'no-store' },
   });
 }

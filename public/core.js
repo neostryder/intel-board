@@ -70,9 +70,11 @@ export const url = value => {
 export async function api(path, options = {}) {
   const { method = 'GET', data, signal } = options;
   const response = await fetch('/api/v1/' + path, { method, signal, headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data) });
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.title || 'The request failed'), { status: response.status });
-  return result;
+  if (response.ok) return response.json();
+  const result = await response.json().catch(() => ({}));
+  throw Object.assign(new Error(result.title || 'The request failed'), {
+    status: response.status, verification: result.verification === '/__human/verify',
+  });
 }
 
 export const chip = (text, href = '', group = '') => {
@@ -81,13 +83,13 @@ export const chip = (text, href = '', group = '') => {
 };
 
 export function table(headers, rows, label = '', options = {}) {
-  const { numeric = [], wide = [], layout = 'cards', className = '', scroll = false } = options;
+  const { numeric = [], wide = [], layout = 'cards', className = '', scroll = false, sortIndex, descending } = options;
   const labels = headers.map(head => String(head).replace(/<[^>]*>/g, '').trim());
   const cellClass = index => {
     const names = [numeric.includes(index) && 'num', wide.includes(index) && 'wide'].filter(Boolean);
     return names.length ? ' class="' + names.join(' ') + '"' : '';
   };
-  return rows.length ? `<div class="table-wrap${className ? ' ' + h(className) : ''}${scroll ? ' scroll' : ''}" data-layout="${h(layout)}" tabindex="0" role="region" aria-label="${h(label || 'Data table')}"><table><thead><tr>${join(headers.map((head, index) => '<th scope="col"' + cellClass(index) + '>' + head + '</th>'))}</tr></thead><tbody>${join(rows.map(row => '<tr>' + join(row.map((cell, index) => '<td' + cellClass(index) + ' data-label="' + h(labels[index]) + '">' + cell + '</td>')) + '</tr>'))}</tbody></table></div>` : empty('No records to show.');
+  return rows.length ? `<div class="table-wrap${className ? ' ' + h(className) : ''}${scroll ? ' scroll' : ''}" data-layout="${h(layout)}" tabindex="0" role="region" aria-label="${h(label || 'Data table')}"><table><thead><tr>${join(headers.map((head, index) => '<th scope="col"' + cellClass(index) + (index === sortIndex ? ' aria-sort="' + (descending ? 'descending' : 'ascending') + '"' : '') + '>' + head + '</th>'))}</tr></thead><tbody>${join(rows.map(row => '<tr>' + join(row.map((cell, index) => '<td' + cellClass(index) + ' data-label="' + h(labels[index]) + '">' + cell + '</td>')) + '</tr>'))}</tbody></table></div>` : empty('No records to show.');
 }
 
 export const entryLink = row => `<a href="/e/${slug(row.slug)}">${h(row.name)}</a>`;
@@ -116,4 +118,24 @@ export function stored(name, fallback) {
 export const presets = () => stored('presets', []);
 export function paramsFor(query) {
   return new URLSearchParams(Object.entries(query).flatMap(([key, value]) => Array.isArray(value) ? value.map(item => [key, item]) : [[key, value]]));
+}
+export function nextPage(data, path, current, label = 'More records', key = 'cursor') {
+  if (!data.next_cursor) return '';
+  const query = new URLSearchParams(current);
+  query.set(key, data.next_cursor);
+  return `<p class="more-results"><a class="button" href="${h(path + '?' + query)}">${h(label)}</a></p>`;
+}
+export async function allPages(path, signal) {
+  const [resource, search] = path.split('?');
+  const query = new URLSearchParams(search);
+  query.set('limit', '100');
+  const items = [];
+  let cursor;
+  do {
+    if (cursor) query.set('cursor', cursor);
+    const page = await api(resource + '?' + query, { signal });
+    items.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return items;
 }

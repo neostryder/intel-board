@@ -1,4 +1,4 @@
-import { api, arenaLink, bar, chip, date, empty, entryLink, h, heading, icon, join, markdown, panel, rankChange, register, registerRenderer, renderers, role, slug, sourceLink, sparkline, table, url } from './core.js';
+import { api, arenaLink, bar, chip, date, empty, entryLink, h, heading, icon, join, markdown, nextPage, panel, rankChange, register, registerRenderer, renderers, role, slug, sourceLink, sparkline, table, url } from './core.js';
 import { entryChips, ringChip, ringName, title } from './board.js';
 
 const list = (rows, render, className = '') => rows.length ? `<ul class="clean${className ? ' ' + className : ''}">` + join(rows.map(item => '<li>' + render(item) + '</li>')) + '</ul>' : empty('No records to show.');
@@ -30,11 +30,9 @@ function standingCard(standing) {
 register('e', async ({ parts, signal }) => {
   const id = parts[0];
   if (!id) return heading('Entry not found');
-  const [row, personal] = await Promise.all([
-    api('entries/' + slug(id), { signal }),
-    role.tier === 'public' ? [] : Promise.all(['states', 'notes', 'watches'].map(key => api('me/' + key + '?limit=100', { signal }))),
-  ]);
-  const current = key => personal[key]?.items.find(item => item.entry_id === row.id);
+  const row = await api('entries/' + slug(id), { signal });
+  const personal = role.tier === 'public' ? [] : await Promise.all(['states', 'notes', 'watches'].map(key => api('me/' + key + '?entry=' + slug(row.id), { signal })));
+  const current = key => personal[key]?.items[0];
   const triggers = current(2) ? JSON.parse(current(2).triggers) : [];
   const state = current(0)?.state;
   const personalPanel = role.tier !== 'public' ? panel('Your record', `<div class="stack"><div class="state-field"><p class="field-label" id="state-label">Your state</p><div class="segmented states" role="group" aria-labelledby="state-label">${join(['reviewed', 'implemented', 'rejected', 'superseded'].map(item => `<button type="button" aria-pressed="${state === item}" data-state="${item}" data-entry="${h(row.id)}">${title(item)}</button>`))}</div><div class="state-foot"><p class="muted small-print">${icon('lock')} Only you can see your state, watch, and note.</p>${state ? `<button type="button" class="text-button" data-state="clear" data-entry="${h(row.id)}">Clear state</button>` : ''}</div></div>${mutation('me/watches/' + row.id, 'PUT', '<fieldset><legend>Watch triggers</legend><div class="toggle-chips">' + join(triggerNames.map(trigger => `<label><input type="checkbox" name="triggers" value="${trigger}"${triggers.includes(trigger) ? ' checked' : ''}><span>${title(trigger)}</span></label>`)) + '</div></fieldset>', triggers.length ? 'Update watch' : 'Start watching')}${mutation('me/notes/' + row.id, 'PUT', '<label class="field">Private note<textarea name="note" maxlength="8000">' + h(current(1)?.note) + '</textarea></label>', 'Save note')}</div>`, 'no-print') : `<section class="panel no-print"><h2>Your record</h2><p class="notice">${icon('lock')}<span>Sign in to mark this entry reviewed, implemented, rejected, or superseded, to watch it, and to keep a private note.</span></p></section>`;
@@ -43,7 +41,9 @@ register('e', async ({ parts, signal }) => {
   const ownerDetails = owner ? panel('Serves needs', list(row.needs ?? [], need => '<strong>' + h(need.title) + '</strong> ' + chip(need.destination)) + list(row.leverage ?? [], item => chip(item.destination) + ' ' + h(item.note) + (item.effort ? ' ' + chip(title(item.effort) + ' effort') : '')) +
     '<details class="disclosure"><summary>Record leverage</summary>' + mutation('owner/leverage', 'POST', '<input type="hidden" name="entry_id" value="' + h(row.id) + '"><label class="field">Destination<input name="destination" required></label><label class="field">Where it would help<textarea name="note" required></textarea></label><label class="field">Effort<select name="effort">' + options(['small', 'medium', 'large']) + '</select></label><label class="field">Risk<input name="risk"></label><label class="field">What would change the call?<input name="what_would_change_the_call"></label>', 'Save leverage') + '</details><details class="disclosure"><summary>Link an open need</summary>' + mutation('owner/entry_needs', 'POST', '<input type="hidden" name="entry_id" value="' + h(row.id) + '"><label class="field">Need record ID<input name="need_id" required></label>', 'Link need') + '</details>', 'owner-panel') +
     panel('Disposition history', timeline([...(row.dispositions ?? [])].reverse(), item => `<div class="row-line">${chip(title(item.disposition), '', item.disposition)}<time class="end mono" datetime="${h(item.decided_at)}">${h(date(item.decided_at))}</time></div>${item.reason ? '<p>' + h(item.reason) + '</p>' : ''}${item.trigger_at ? '<small>Trigger date ' + h(date(item.trigger_at)) + '</small>' : ''}`), 'owner-panel') +
-    panel('Routed proposals', list(row.proposals ?? [], proposal => chip(proposal.destination) + ' ' + h(title(proposal.disposition))), 'owner-panel') : '';
+    panel('Routed proposals', list(row.proposals ?? [], proposal => chip(proposal.destination) + ' ' + h(title(proposal.disposition)) +
+      references((row.external_refs ?? []).filter(ref => ref.proposal_id === proposal.id))), 'owner-panel') +
+    (row.external_refs?.some(ref => !ref.proposal_id) ? panel('External references', references(row.external_refs.filter(ref => !ref.proposal_id)), 'owner-panel') : '') : '';
   const sightingWeeks = weekly(row.sightings.map(item => item.seen_at));
   const facts = table(['Fact', 'Value', 'Verification', 'Observed'], row.facts.map(item => [
     `<strong>${h(item.key)}</strong>`, factValue(item) + (item.claimed_value || item.verified_value ? `<div class="claim"><span>Claimed <b>${h(item.claimed_value || 'Unrecorded')}</b></span><span>Verified <b>${h(item.verified_value || 'Unrecorded')}</b></span></div>` + (item.verified_how ? '<small>' + h(item.verified_how) + '</small>' : '') : ''),
@@ -55,6 +55,15 @@ register('e', async ({ parts, signal }) => {
   const aside = `<div class="stack">${personalPanel}${panel('Related entries and releases', list([...row.related, ...row.releases], item => `<div class="row-line">${entryLink(item)}<small class="end">${h(title(item.relation) || (item.version ? 'v' + item.version : 'Release'))}</small></div>`))}${panel('Links', list(row.links, item => `<a class="print-url" href="${h(url(item.url))}" rel="noreferrer">${h(title(item.kind))} ${icon('external')}</a>`))}${panel('Status history', timeline(row.events.filter(item => !item.kind.startsWith('write_')), item => `<div class="row-line"><span>${h(title(item.kind))}</span><time class="end mono" datetime="${h(item.occurred_at)}">${h(date(item.occurred_at))}</time></div>`))}${ownerDetails}${ownerPanel}</div>`;
   return `<div class="stack dossier">${header}<div class="split">${main}${aside}</div></div>`;
 });
+
+function references(rows) {
+  if (!rows.length) return '';
+  return list(rows, ref => {
+    const label = h(ref.system + ' ' + ref.external_id);
+    const href = url(ref.url);
+    return (href === '#' ? label : '<a href="' + h(href) + '" rel="noreferrer">' + label + '</a>') + (ref.state ? ' ' + chip(title(ref.state)) : '');
+  });
+}
 
 register('arenas', async ({ signal }) => {
   const result = await api('arenas', { signal });
@@ -165,15 +174,15 @@ const reach = state => chip(title(state || 'reached'), '', { reached: 'closed', 
 register('sources', async ({ url: location, signal }) => {
   const result = await api('sources?' + location.searchParams, { signal });
   const kind = location.searchParams.get('kind');
-  const kinds = [...new Set(result.items.map(item => item.kind))];
-  const counts = Object.groupBy(result.items, item => item.kind);
-  const rows = result.items.filter(row => !kind || row.kind === kind);
-  return `<div class="stack">${heading('Sources', 'Follow the publications, projects, and series behind each sighting.')}<nav class="chips filter-bar" aria-label="Source kinds"><a class="chip" href="/sources"${kind ? '' : ' aria-current="true"'}>All sources <small>${result.items.length}</small></a>${join(kinds.map(type => `<a class="chip" href="/sources?kind=${slug(type)}"${kind === type ? ' aria-current="true"' : ''}>${h(title(type))} <small>${counts[type].length}</small></a>`))}</nav>${rows.length ? '<div class="columns">' + join(rows.map(row => `<section class="panel source-card"><p class="eyebrow">${h(title(row.kind))}${row.series ? ' / ' + h(row.series.label) : ''}</p><h2><a href="/source/${slug(row.id)}">${h(row.title)}</a></h2><p>${h(row.summary)}</p><div class="source-hit">${hitRate(row)}</div>${row.reliability_note ? '<p class="muted small-print">' + h(row.reliability_note) + '</p>' : ''}<div class="chips">${chip(title(row.kind), '/sources?kind=' + slug(row.kind))}${reach(row.reach_state)}${row.published_at ? chip(date(row.published_at)) : ''}</div></section>`)) + '</div>' : empty('No sources match this filter.')}</div>`;
+  const kinds = Object.entries(result.kinds);
+  const total = kinds.reduce((sum, [, count]) => sum + count, 0);
+  const rows = result.items;
+  return `<div class="stack">${heading('Sources', 'Follow the publications, projects, and series behind each sighting.')}<nav class="chips filter-bar" aria-label="Source kinds"><a class="chip" href="/sources"${kind ? '' : ' aria-current="true"'}>All sources <small>${total}</small></a>${join(kinds.map(([type, count]) => `<a class="chip" href="/sources?kind=${slug(type)}"${kind === type ? ' aria-current="true"' : ''}>${h(title(type))} <small>${count}</small></a>`))}</nav>${rows.length ? '<div class="columns">' + join(rows.map(row => `<section class="panel source-card"><p class="eyebrow">${h(title(row.kind))}${row.series ? ' / ' + h(row.series.label) : ''}</p><h2><a href="/source/${slug(row.id)}">${h(row.title)}</a></h2><p>${h(row.summary)}</p><div class="source-hit">${hitRate(row)}</div>${row.reliability_note ? '<p class="muted small-print">' + h(row.reliability_note) + '</p>' : ''}<div class="chips">${chip(title(row.kind), '/sources?kind=' + slug(row.kind))}${reach(row.reach_state)}${row.published_at ? chip(date(row.published_at)) : ''}</div></section>`)) + '</div>' : empty('No sources match this filter.')}${nextPage(result, '/sources', location.searchParams, 'More sources')}</div>`;
 });
 
 register('source', async ({ parts, signal }) => {
   const row = await api('sources/' + slug(parts[0]), { signal });
-  const entries = await Promise.all([...new Set(row.sightings.map(sighting => sighting.entry_id))].slice(0, 40).map(id => api('entries/' + slug(id), { signal })));
+  const entries = row.mentioned_entries;
   const details = panel('Source details', `<div class="chips">${chip(title(row.kind), '/sources?kind=' + slug(row.kind))}${reach(row.reach_state)}</div><dl class="facts-list">${row.channel_or_author ? '<div><dt>Author or channel</dt><dd>' + h(row.channel_or_author) + '</dd></div>' : ''}${row.published_at ? '<div><dt>Published</dt><dd>' + h(date(row.published_at)) + '</dd></div>' : ''}${row.series ? '<div><dt>Series</dt><dd>' + h(row.series.label) + (row.series.cadence ? ' <small>' + h(row.series.cadence) + '</small>' : '') + '</dd></div>' : ''}${row.reliability_note ? '<div><dt>Reliability</dt><dd>' + h(row.reliability_note) + '</dd></div>' : ''}</dl><div class="source-hit">${hitRate(row)}</div>${row.url ? `<p><a class="button print-url" rel="noreferrer" href="${h(url(row.url))}">Open original source ${icon('external')}</a></p>` : ''}${row.links?.length ? '<h3>Discovered links</h3>' + list(row.links, link => `<div class="row-line"><a href="${h(url(link.url))}" rel="noreferrer" class="print-url">${h(link.url)}</a><span class="end">${reach(link.reach_state)}</span></div>`) : ''}`);
   const mentioned = panel('Mentioned entries', list(entries, entry => `<div class="row-line">${entryLink(entry)}<span class="end">${ringChip(entry.ring)}</span></div><p class="muted">${h(entry.summary)}</p>`));
   return `<div class="stack">${heading(row.title, row.summary, '<a href="/sources">Sources</a>')}<div class="split">${mentioned}${details}</div></div>`;

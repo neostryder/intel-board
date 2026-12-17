@@ -21,22 +21,48 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   const { principal, url, request, ports } = scope;
   if (principal.tier !== 'owner' || !principal.user || principal.role) reject(403, 'Owner access is required');
   if (request.method === 'GET' || request.method === 'HEAD') {
-    if (resource === 'submissions') return page(await reader.submissionQueue(), url);
+    if (resource === 'submissions') {
+      const rows = await reader.submissionQueue();
+      return page(url.searchParams.get('pending') === 'true' ? rows.filter(row => ['queued', 'awaiting_approval', 'flagged'].includes(String(row.state))) : rows, url);
+    }
     if (resource === 'events') return page(await reader.ownerEvents(), url);
     if (resource === 'watchlist' || resource === 'decisions') {
       const latest = await latestDispositions(scope);
       const board = await reader.board();
-      const proposals = await reader.workflow('proposals');
+      const [proposals, links, needs] = await Promise.all(['proposals', 'entry_needs', 'needs'].map(table => reader.workflow(table as WorkflowTable)));
+      const needsById = new Map(needs.map(need => [need.id, need]));
       const rows = board.entries.filter(row => {
         const decision = latest.get(row.id);
         return resource === 'watchlist' ? decision?.disposition === 'watching' : !decision || ['watching', 'deferred'].includes(String(decision.disposition)) || (decision.disposition === 'picked' && !proposals.some(proposal => proposal.entry_id === row.id));
-      }).map(row => ({ ...row, decision: latest.get(row.id) ?? null, destinations: proposals.filter(proposal => proposal.entry_id === row.id).map(proposal => proposal.destination) }));
+      }).map(row => ({ ...row, decision: latest.get(row.id) ?? null, destinations: [...new Set([
+        ...proposals.filter(proposal => proposal.entry_id === row.id).map(proposal => proposal.destination),
+        ...links.filter(link => link.entry_id === row.id).map(link => needsById.get(link.need_id)?.destination).filter(Boolean),
+      ])] }));
       return page(rows, url);
     }
     if (resource === 'candidates') return page((await reader.board()).entries.filter(row => row.stage === 'candidate'), url);
     if (hasWorkflow(resource)) {
       const records = await reader.workflow(resource);
-      if (!key) return page(records, url);
+      if (!key) {
+        const status = resource === 'needs' ? url.searchParams.get('status') : null;
+        const result = page(status ? records.filter(row => row.status === status) : records, url);
+        if (resource === 'runs' && result.items.length) {
+          const [entries, sources, proposals] = await Promise.all(['run_entries', 'run_sources', 'proposals'].map(table => reader.workflow(table as WorkflowTable)));
+          return { ...result, items: result.items.map(run => {
+            const ids = new Set(entries.filter(row => row.run_id === run.id).map(row => row.entry_id));
+            return { ...run, entry_count: ids.size, source_count: sources.filter(row => row.run_id === run.id).length,
+              proposal_count: proposals.filter(row => ids.has(row.entry_id)).length };
+          }) };
+        }
+        if ((resource === 'fit_assessments' || resource === 'needs') && result.items.length) {
+          const board = await reader.board();
+          const entries = new Map(board.entries.map(row => [row.id, { slug: row.slug, name: row.name, ring: row.ring, stage: row.stage, kind: row.kind }]));
+          if (resource === 'fit_assessments') return { ...result, items: result.items.map(row => ({ ...row, entry: entries.get(row.entry_id) })) };
+          const links = await reader.workflow('entry_needs');
+          return { ...result, items: result.items.map(row => ({ ...row, entries: links.filter(link => link.need_id === row.id).map(link => entries.get(link.entry_id)).filter(Boolean) })) };
+        }
+        return result;
+      }
       const item = requireItem(records.find(row => row.id === key));
       if (resource !== 'runs') return item;
       const [entries, sources, reports, proposals] = await Promise.all(['run_entries', 'run_sources', 'run_reports', 'proposals'].map(table => reader.workflow(table as WorkflowTable)));

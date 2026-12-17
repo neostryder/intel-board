@@ -16,6 +16,10 @@
 ### Fixed
 
 - [public] Both Codex palettes have AA contrast for normal text and status chips on their supported backgrounds.
+- [public] Live search retains focus and input, and filter links and saved presets retain repeated values. The radar axes meet non-text contrast in both palettes, and the radar and search palette support arrow-key navigation.
+- [public] Changes link to visible entries, source filters apply before paging, and permission failures show an access-denied state.
+- [signed_in] Personal collections can page through their records. Dossiers load the current entry's personal data, and My board links watch activity and assessed submissions to their records.
+- [owner] Queues and the run ledger use cursors. The fit board counts distinct models per host, and workflow views link needs, reference records, measurement hosts, and unlocks.
 
 ### Security
 

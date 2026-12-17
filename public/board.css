@@ -26,7 +26,7 @@
 .radar { position: relative; aspect-ratio: 1; isolation: isolate; width: 100%; container-type: inline-size; }
 .radar-grid { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .radar-grid circle { fill: none; stroke: var(--control-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.radar-grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.radar-grid line { stroke: var(--radar-axis); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .radar-grid .band { stroke: none; fill: transparent; }
 :root[data-style="decorative"] .radar-grid .band-0 { fill: var(--wash-strong); }
 :root[data-style="decorative"] .radar-grid .band-2 { fill: color-mix(in srgb, var(--accent) 4%, transparent); }
@@ -73,9 +73,11 @@ a.quadrant:hover { background: var(--wash); }
 .radar-card h3 a { color: var(--fg); text-decoration: none; }
 .radar-card h3 a:hover { color: var(--chosen-accent); }
 .radar-card p { margin: 0; }
+.radar-picker, [data-radar-preview] { display: grid; gap: .55rem; }
+.radar-picker select { width: 100%; }
 .radar-card .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-top: .3rem; }
 .radar-card .meter { max-width: 14rem; }
-:root[data-motion="full"] .radar-card > * { animation: fade-up var(--slow) var(--ease) backwards; }
+:root[data-motion="full"] [data-radar-preview] > * { animation: fade-up var(--slow) var(--ease) backwards; }
 @keyframes fade-up { from { opacity: 0; transform: translateY(.25rem); } }
 .radar-legend { grid-area: legend; margin: 0; padding: 0; list-style: none; display: grid; gap: .1rem; align-self: start; }
 .radar-legend a { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; align-items: center; gap: .2rem .6rem; padding: .45rem .55rem; border-radius: var(--radius); color: var(--fg); text-decoration: none; }

@@ -10,10 +10,10 @@ Lists return `items`, `next_cursor`, and `total`. A cursor identifies the last v
 | --- | --- |
 | `/entries`, `/entries/{id}` | Filtered entries or a dossier by slug or ULID. |
 | `/radar` | Five ring counts, four quadrant counts, and visible radar position inputs. |
-| `/feed`, `/changes` | Visible activity. The `since`, `visit`, and `watch` parameters scope it further. |
+| `/feed`, `/changes` | Visible activity with the linked entry or arena when visible. The `since`, `visit`, and `watch` parameters scope it further. Set `activity=true` to omit write and submission events. |
 | `/arenas`, `/arenas/{id}` | Visible arenas with latest published rankings and history. |
 | `/compare` | Entry, fact, score, and evidence data for two to four `entries` values. |
-| `/sources`, `/sources/{id}`, `/sightings`, `/sightings/{id}` | Visible sources and matching sightings. |
+| `/sources`, `/sources/{id}`, `/sightings`, `/sightings/{id}` | Visible sources and matching sightings. The source list accepts `kind` before paging and returns visible counts by kind. Source detail includes visible mentioned entries. |
 | `/search` | Lexical entry matches, optional semantic ranking, matching arenas, and sources. |
 | `/vocab`, `/stats` | Controlled terms and visible counts. |
 | `/reports`, `/reports/{id}` | Run attachments that have an explicit public or signed-in visibility. The response omits the private run record. |
@@ -22,9 +22,11 @@ Entry filters include `kind`, `ring`, `status`, `hosting`, `license`, `maturity`
 
 ## Account and owner paths
 
-The signed-in `/me` resource reads and patches preferences and the last visit. `/me/states/{entry}`, `/me/notes/{entry}`, and `/me/watches/{entry}` accept PUT and DELETE. Their collections use GET. `/me/presets` accepts GET and POST, and `/me/presets/{id}` accepts DELETE. `/me/submissions` creates and reads personal submissions. `/me/submission-cap` reports how many submissions the user has used today. `POST /me/feed-token` returns a new token once and revokes the previous one. `/me/feed.atom?token=...` uses the token as a bearer credential. Feed clients should keep that URL private.
+The signed-in `/me` resource reads and patches preferences and the last visit. `/me/states/{entry}`, `/me/notes/{entry}`, and `/me/watches/{entry}` accept PUT and DELETE. Their collections use GET and accept an `entry` ID to filter before paging. `/me/presets` accepts GET and POST, and `/me/presets/{id}` accepts DELETE. `/me/submissions` creates and reads personal submissions and accepts a `state` filter on GET. `GET /me/submissions/{id}` returns a page with the matching submission if it belongs to the caller. `/me/submission-cap` reports how many submissions the user has used today. `POST /me/feed-token` returns a new token once and revokes the previous one. `/me/feed.atom?token=...` uses the token as a bearer credential. Feed clients should keep that URL private.
 
 The owner namespace edits entries, facts, arenas, sources, sightings, and private fields. It provides run detail, candidate triage, a watch list, bulk decisions, proposals, needs, fit, and technique records. Owners approve or decline `/owner/submissions/{id}` and publish or retract `/owner/assessments/{id}`. `/owner/supersede/{id}` records the newer entry. `/owner/merge/{id}` archives a duplicate and transfers compatible evidence. It keeps both IDs and the supersession trail.
+
+`/owner/submissions?pending=true` filters for queued, flagged, and awaiting-approval submissions before paging. Run list rows include entry, source, and linked proposal counts. Proposal counts follow the run's entry associations. Needs list rows include linked entries and accept a `status` filter. Fit assessment rows include their linked entry. Owner dossiers include direct and proposal-linked references, measurement host labels, and links to unlocked models.
 
 ## Service paths
 

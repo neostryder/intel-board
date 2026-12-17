@@ -71,11 +71,23 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       if (key) {
         const entry = find(board.entries, key);
         if (principal.tier !== 'owner') return entry;
-        const groups = await Promise.all(['dispositions', 'leverage', 'entry_needs', 'proposals', 'external_refs', 'tricks', 'measurements', 'fit_assessments', 'unlocks'].map(async name => [
+        const groups = await Promise.all(['dispositions', 'leverage', 'entry_needs', 'proposals', 'tricks', 'measurements', 'fit_assessments', 'unlocks'].map(async name => [
           name, (await reader.workflow(name as 'dispositions')).filter(row => row.entry_id === entry.id || row.technique_id === entry.id),
         ]));
-        const needs = await reader.workflow('needs');
-        return { ...entry, ...Object.fromEntries(groups), needs: needs.filter(need => (groups[2][1] as Row[]).some(link => link.need_id === need.id)) };
+        const details = Object.fromEntries(groups) as Record<string, Row[]>;
+        const [needs, refs, hosts] = await Promise.all([
+          reader.workflow('needs'), reader.workflow('external_refs'), details.measurements.length ? reader.workflow('host_profiles') : [],
+        ]);
+        const proposals = new Set(details.proposals.map(row => row.id));
+        return { ...entry, ...details,
+          needs: needs.filter(need => details.entry_needs.some(link => link.need_id === need.id)),
+          external_refs: refs.filter(row => row.entry_id === entry.id || proposals.has(row.proposal_id)),
+          measurements: details.measurements.map(row => ({ ...row, host_label: hosts.find(host => host.id === row.host_profile_id)?.label })),
+          unlocks: details.unlocks.flatMap(row => {
+            const model = board.entries.find(item => item.id === row.model_id);
+            return model ? [{ ...row, model: { slug: model.slug, name: model.name } }] : [];
+          }),
+        };
       }
       const result = page(filterEntries(scope, board.entries), url);
       const fields = url.searchParams.get('fields')?.split(',').filter(Boolean);
@@ -91,7 +103,18 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       const counts = Object.fromEntries(['Models', 'Tools', 'Techniques', 'Concepts'].map(group => [group, entries.filter(row => row.quadrant === group).length]));
       return { entries, rings, quadrants: counts };
     }
-    case 'sources': return key ? find(board.sources, key) : page(board.sources, url);
+    case 'sources': {
+      if (key) {
+        const source = find(board.sources, key);
+        const ids = new Set(rows(source.sightings).map(row => row.entry_id));
+        return { ...source, mentioned_entries: board.entries.filter(row => ids.has(row.id)).map(row => ({
+          slug: row.slug, name: row.name, summary: row.summary, ring: row.ring,
+        })) };
+      }
+      const kind = url.searchParams.get('kind');
+      const kinds = Object.fromEntries(Object.entries(Object.groupBy(board.sources, row => String(row.kind))).map(([name, rows]) => [name, rows?.length ?? 0]));
+      return { ...page(board.sources.filter(row => !kind || row.kind === kind), url), kinds };
+    }
     case 'sightings': return key ? find(board.sightings, key) : page(board.sightings.filter(row => !url.searchParams.has('entry') || row.entry_id === url.searchParams.get('entry')), url);
     case 'arenas': return key ? find(board.arenas, key) : page(board.arenas, url);
     case 'compare': {
@@ -132,7 +155,16 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
         const ids = new Set(hits.map(row => row.event_id));
         items = items.filter(row => ids.has(row.id));
       }
-      return page(items.sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)) || String(b.id).localeCompare(String(a.id))), url);
+      if (url.searchParams.get('activity') === 'true') items = items.filter(row => !/^(write_|submission_)/.test(String(row.kind)));
+      const result = page(items.sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)) || String(b.id).localeCompare(String(a.id))), url);
+      const entries = new Map(board.entries.map(row => [row.id, row]));
+      const arenas = new Map(board.arenas.map(row => [row.id, row]));
+      return { ...result, items: result.items.map(row => {
+        const entry = entries.get(row.entry_id);
+        const arena = arenas.get(row.arena_id);
+        return { ...row, ...(entry ? { entry: { slug: entry.slug, name: entry.name, ring: entry.ring } } : {}),
+          ...(arena ? { arena: { slug: arena.slug, name: arena.name } } : {}) };
+      }) };
     }
     case 'stats': return { entries: board.entries.filter(row => row.stage === 'tracked' && row.kind !== 'release').length, sources: board.sources.length, arenas: board.arenas.length };
     default: return reject(404, 'Route not found');
