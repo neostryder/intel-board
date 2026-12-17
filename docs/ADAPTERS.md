@@ -64,7 +64,7 @@ node tools/export-to-git --origin https://example.com --target "<your-path>" --t
 
 The output includes one JSON file per entry, ordered `index.json`, and `export.json`. Schedule the command with any task runner that can set the configuration path and credential environment. A local scheduled Worker may also push a snapshot through the configured webhook. Export receivers should keep owner snapshots private.
 
-The ledger importer accepts JSON with a `runs` array. Each run has `number`, `kind`, and optional `summary`, and an `entries` array with `slug`, `name`, `kind`, `summary`, and optional `fingerprint`. A CSV uses `run_number,run_kind,run_summary,slug,name,kind,summary,fingerprint` as its header. The importer groups by run and loads entries as owner-visible candidates in idempotent batches.
+The ledger importer accepts JSON with a `runs` array. Each run has `number`, `kind`, optional `summary` and `status`, and an `entries` array with `slug`, `name`, `kind`, `summary`, and optional `fingerprint`. A CSV uses `run_number,run_kind,run_status,run_summary,slug,name,kind,summary,fingerprint` as its header. A row with run metadata alone imports a run without creating a candidate. The importer preserves existing status by default and loads candidates in idempotent chunks of three. The `--reconcile-status true` flag applies the supplied status to existing runs after their chunks succeed. The same closure rules apply to historical runs. The importer reports the position and failed step of each unsuccessful run and continues with later runs.
 
 ```sh
 node tools/import-ledger --origin https://example.com --input "<your-path>/ledger.csv"

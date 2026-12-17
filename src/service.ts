@@ -2,10 +2,10 @@ import type { RequestScope } from './gate';
 import { body, page, reject, requireItem } from './http';
 import { q } from './ports';
 import type { Row } from './ports';
-import { Reader } from './read';
+import { Reader, recheckDue } from './read';
 import { array, record, value } from './rules';
 import type { Table } from './rules';
-import { Writer } from './write';
+import { insert, Writer } from './write';
 
 const backed: Record<string, Table> = {
   entries: 'entries', facts: 'entry_facts', links: 'entry_links', sources: 'sources', sightings: 'sightings', arenas: 'arenas',
@@ -26,6 +26,11 @@ export async function serviceRead(scope: RequestScope, resource: string) {
   if (resource === 'pending-submissions' && principal.role === 'ingest') {
     return page(await reader.approvedSubmissions(), url);
   }
+  if (resource === 'runs' && principal.role === 'ingest') {
+    const number = url.searchParams.get('number');
+    if (!number || !Number.isSafeInteger(Number(number)) || Number(number) < 1) reject(422, 'A positive run number is required');
+    return page(await reader.runsByNumber(Number(number)), url);
+  }
   if (resource === 'seen') {
     const inputs = (url.searchParams.get('fingerprints') ?? '').split(',').filter(Boolean);
     if (inputs.length > 80) reject(422, 'Too many fingerprints');
@@ -43,14 +48,13 @@ export async function serviceRead(scope: RequestScope, resource: string) {
     const { entries } = await reader.board();
     const dispositions = await latestDispositions(scope);
     const links = await reader.workflow('run_entries');
-    const proposals = await reader.workflow('proposals');
-    const unresolved = (row: Row | undefined) => !row || (!['declined', 'done'].includes(String(row.disposition)) && !(row.disposition === 'watching' && row.trigger_at) && !(row.disposition === 'picked' && proposals.some(item => item.entry_id === row.entry_id)));
+    const unresolved = new Set((await reader.unresolvedRuns()).map(row => row.run_id + ':' + row.entry_id));
     return {
       runs: (await reader.workflow('runs')).filter(row => ['open', 'partial'].includes(String(row.status))).map(run => ({
-        ...run, undecided: links.filter(link => link.run_id === run.id && unresolved(dispositions.get(link.entry_id))).map(link => entries.find(entry => entry.id === link.entry_id)),
+        ...run, undecided: links.filter(link => link.run_id === run.id && unresolved.has(link.run_id + ':' + link.entry_id)).map(link => entries.find(entry => entry.id === link.entry_id)),
       })),
       watching: [...dispositions.values()].filter(row => row.disposition === 'watching' && row.trigger_at && String(row.trigger_at) <= now),
-      rechecks: entries.filter(row => row.stage === 'tracked' && row.recheck_after && String(row.recheck_after) <= now),
+      rechecks: entries.filter(row => recheckDue(row, now)),
     };
   }
   if (resource === 'supersession-candidates') {
@@ -73,7 +77,7 @@ export async function serviceRead(scope: RequestScope, resource: string) {
 }
 
 export async function latestDispositions(scope: RequestScope) {
-  const rows = await scope.ports.storage.all(q('SELECT * FROM dispositions ORDER BY decided_at ASC, rowid ASC'));
+  const rows = await scope.ports.storage.all(q('SELECT * FROM current_dispositions'));
   return new Map(rows.map(row => [row.entry_id, row]));
 }
 
@@ -91,10 +95,15 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     const allowed = ['entries', 'sources', 'facts', 'sightings', 'reports', 'fit', 'measurements', 'links', 'source-links'];
     if (Object.keys(input).some(key => key !== 'run_id' && !allowed.includes(key))) reject(422, 'Unexpected batch collection');
     const run = input.run_id === undefined ? {} : { run_id: value('id', input.run_id) };
+    const collections = allowed.map(name => [name, array(input[name], 3)] as const);
+    const count = collections.reduce((sum, [, rows]) => sum + rows.length, 0);
+    if (count < 1 || count > 3) reject(422, 'A batch requires between one and three records');
     const items: Row[] = [];
-    for (const name of allowed) {
-      for (const item of array(input[name], 40)) {
-        const row: Row = { ...run, ...record(item) };
+    for (const [name, records] of collections) {
+      for (const item of records) {
+        const fields = record(item);
+        if (input.run_id !== undefined && fields.run_id !== undefined && fields.run_id !== input.run_id) reject(422, 'Batch run references disagree');
+        const row: Row = { ...run, ...fields };
         if (row.entry_slug !== undefined && ['facts', 'sightings', 'fit', 'measurements', 'links'].includes(name)) {
           const entry = requireItem(await writer.find('entries', 'slug', value('slug', row.entry_slug)));
           if (row.entry_id !== undefined && row.entry_id !== entry.id) reject(422, 'Entry references disagree');
@@ -110,8 +119,15 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
         items.push(await writer.save(backed[name], row));
       }
     }
-    if (!items.length || items.length > 80) reject(422, 'A batch requires between one and eighty records');
     output = { items };
+  } else if (resource === 'report-chunks' && id && scope.request.method === 'POST') {
+    if (Object.keys(input).some(key => !['part', 'body'].includes(key))) reject(422, 'Unexpected report part field');
+    const part = value('integer', input.part);
+    const text = value('report', input.body);
+    if (typeof part !== 'number' || part < 1 || part > 16 || typeof text !== 'string' || new TextEncoder().encode(text).length > 64_000) reject(422, 'A report part requires a valid index and up to 64,000 text bytes');
+    writer.add(insert('run_report_chunks', { report_id: value('id', id), part, body: text }));
+    writer.event('report_chunk_added', {}, { report_id: id, part });
+    output = { id, part };
   } else if (resource === 'dispositions' && !id && scope.request.method === 'POST') {
     const { proposal, run_id, ...decision } = input;
     const disposition = decision.disposition === undefined ? 'watching' : decision.disposition;
@@ -128,8 +144,8 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
   } else if (resource === 'assessments' && !id) {
     output = await writer.assessment(input);
   } else if (resource === 'rechecks' && id) {
-    if (input.recheck_after === undefined || Object.keys(input).some(key => !['recheck_after', 'run_id'].includes(key))) reject(422, 'Invalid recheck fields');
-    output = await writer.save('entries', { recheck_after: input.recheck_after, ...(input.run_id ? { run_id: input.run_id } : {}) }, id);
+    if (input.recheck_after === undefined || Object.keys(input).some(key => !['recheck_after', 'recheck_kind', 'run_id'].includes(key))) reject(422, 'Invalid recheck fields');
+    output = await writer.save('entries', input, id);
   } else if (resource === 'assessed' && id) {
     if (Object.keys(input).some(key => !['resulting_entry_id', 'run_id'].includes(key))) reject(422, 'Unexpected assessment field');
     const run = value('id', input.run_id ?? null);

@@ -3,7 +3,7 @@ import { exportBoard } from './export';
 import { similarity, words } from './http';
 import { q, setting } from './ports';
 import type { Row, Tier } from './ports';
-import { Reader } from './read';
+import { Reader, recheckDue } from './read';
 import { searchable } from './reads';
 import { insert, upsert } from './write';
 
@@ -85,8 +85,7 @@ export async function signals(ports: Adapters) {
       }
       return [...independent.values()].reduce((sum, value) => sum + value, 0);
     };
-    const due = row.stage === 'tracked' && row.recheck_after && String(row.recheck_after) <= date &&
-      (!row.last_checked || String(row.last_checked) < String(row.recheck_after));
+    const due = recheckDue(row, date);
     const queries = [upsert('entry_signals', {
       entry_id: id, heat_public: heat('public'), heat_signed_in: heat('signed_in'), heat_owner: heat('owner'),
       stale: due && row.maturity === 'stable' ? 1 : 0,
@@ -149,7 +148,7 @@ export async function signals(ports: Adapters) {
   if (!sent) {
     const headlines = ownerBoard.entries.filter(row => row.stage === 'candidate' && String(row.first_seen ?? row.created_at) >= newAfter)
       .map(row => ({ id: row.id, slug: row.slug, name: row.name, summary: row.summary }));
-    const due = ownerBoard.entries.filter(row => row.recheck_after && String(row.recheck_after) <= date && (!row.last_checked || String(row.last_checked) < String(row.recheck_after)))
+    const due = ownerBoard.entries.filter(row => recheckDue(row, date))
       .map(row => ({ id: row.id, slug: row.slug, name: row.name, recheck_after: row.recheck_after }));
     const hits = events.filter(row => String(row.occurred_at) >= newAfter && ['rank_changed', 'ring_changed', 'status_changed', 'superseded'].includes(String(row.kind)));
     if (headlines.length || due.length || hits.length) {

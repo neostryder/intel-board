@@ -17,6 +17,8 @@
 
 - [public] Both Codex palettes have AA contrast for normal text and status chips on their supported backgrounds.
 - [service] Scoped intake clients can append dispositions and route picks to a destination.
+- [service] Sweep writes use bounded atomic chunks, keep repeat fingerprints intact, and support numbered report attachments.
+- [owner] Run closure and the ledger use recorded proposal attribution and reject late intake.
 
 ### Security
 

@@ -21,7 +21,7 @@ export function upsert(table: string, row: Fields, keys: string[]) {
 export class Writer {
   readonly queries: Query[] = [];
   readonly now: string;
-  private readonly found = new Map<string, Row>();
+  private readonly found = new Map<string, Row | undefined>();
 
   constructor(readonly scope: RequestScope) {
     this.now = scope.ports.clock.now().toISOString();
@@ -32,7 +32,9 @@ export class Writer {
   add(query: Query) { this.queries.push(query); }
 
   async find(table: string, field: string, key: Value) {
-    return this.found.get(table + ':' + field + ':' + key) ?? (await this.storage.all(q('SELECT * FROM ' + table + ' WHERE ' + field + ' = ?', key)))[0];
+    const cacheKey = table + ':' + field + ':' + key;
+    if (!this.found.has(cacheKey)) this.found.set(cacheKey, (await this.storage.all(q('SELECT * FROM ' + table + ' WHERE ' + field + ' = ?', key)))[0]);
+    return this.found.get(cacheKey);
   }
 
   event(kind: string, target: Fields = {}, detail?: unknown) {
@@ -51,8 +53,11 @@ export class Writer {
     const locator = run ? value('text', pending.run_locator ?? null) : null;
     const extras = [...(run ? ['run_id', 'run_locator'] : []), ...(table === 'entries' ? ['fingerprint', 'tags'] : [])];
     let clean = validate(table, input, true, extras);
+    const ledger = run ? requireItem(await this.find('runs', 'id', run)) : null;
+    if (ledger?.status === 'closed') reject(409, 'The run is already closed');
+    let seen: Row | undefined;
     if (table === 'entries' && fingerprint) {
-      const seen = await this.find('seen', 'fingerprint', fingerprint);
+      seen = await this.find('seen', 'fingerprint', fingerprint);
       if (seen) {
         if (id && id !== seen.entry_id) reject(409, 'Fingerprint already belongs to another entry');
         id = String(seen.entry_id);
@@ -66,13 +71,21 @@ export class Writer {
       existing ??= match;
     }
     if (id && !existing) reject(404, 'Record not found');
+    const ingest = this.scope.principal.role === 'ingest';
+    const harvest = ingest && (fingerprint || (!id && ['sweep', 'dream', 'exchange', 'submission'].includes(String(ledger?.kind))));
+    if (table === 'entries' && existing && (seen || (harvest && existing.stage !== 'candidate' && existing.stage !== 'archived'))) {
+      if (clean.stage === 'tracked' && existing.stage !== 'tracked') reject(403, 'An owner must triage the entry');
+      if (run) await this.touchRun(run, 'entry', existing.id as Value, locator);
+      if (fingerprint && !seen) this.remember(fingerprint, String(existing.id));
+      return { id: existing.id, action: 'already_seen' };
+    }
     if (!existing) clean = validate(table, input, false, extras);
+    if (table === 'entries' && !existing && harvest) Object.assign(clean, { stage: 'candidate', visibility: 'owner' });
     const effective = { ...existing, ...clean };
     if (table === 'entries') {
       if (this.scope.principal.role === 'ingest') {
         if (clean.stage === 'archived' || (existing?.stage === 'candidate' && clean.stage === 'tracked') || (existing?.stage === 'archived' && clean.stage === 'tracked')) reject(403, 'An owner must triage the entry');
       }
-      if (fingerprint && existing && clean.stage === 'candidate' && existing.stage !== 'candidate') clean = {};
       if (clean.stage === 'candidate' || (clean.stage === undefined && existing?.stage === 'candidate')) clean.visibility = 'owner';
       if (effective.kind === 'release' && !effective.parent_id) reject(422, 'A release requires a parent entry');
       if ([effective.active_params, effective.memory_gb].some(item => typeof item === 'number' && item < 0)) reject(422, 'Size must be nonnegative');
@@ -92,6 +105,7 @@ export class Writer {
     if (table === 'assessments' && !effective.run_at) clean.run_at = this.now;
     if (table === 'fit_assessments' && !effective.assessed_at) clean.assessed_at = this.now;
     if (table === 'measurements' && !effective.measured_at) clean.measured_at = this.now;
+    if (table === 'run_reports' && (typeof effective.body !== 'string' || (effective.parts != null && (Number(effective.parts) < 1 || Number(effective.parts) > 16 || effective.body !== '')))) reject(422, 'A report requires a body, or an empty body with between one and sixteen parts');
     if (table === 'runs') {
       if (!effective.started_at) clean.started_at = this.now;
       if (!effective.number) {
@@ -100,11 +114,8 @@ export class Writer {
       }
       if (clean.status === 'closed') {
         if (!existing) reject(422, 'A run must be opened before it can close');
-        const [blocking] = await this.storage.all(q(`SELECT count(*) AS count FROM run_entries r
-          LEFT JOIN dispositions d ON d.id = (SELECT id FROM dispositions WHERE entry_id = r.entry_id ORDER BY decided_at DESC, rowid DESC LIMIT 1)
-          WHERE r.run_id = ? AND NOT coalesce(d.disposition IN ('declined','done') OR (d.disposition = 'watching' AND d.trigger_at IS NOT NULL)
-          OR (d.disposition = 'picked' AND EXISTS (SELECT 1 FROM proposals WHERE entry_id = r.entry_id)), 0)`, String(existing.id)));
-        if (blocking.count) reject(409, 'The run still has unresolved entries');
+        const [blocking] = await this.storage.all(q('SELECT entry_id FROM run_unresolved WHERE run_id = ? LIMIT 1', String(existing.id)));
+        if (blocking && existing.status !== 'closed') reject(409, 'The run still has unresolved entries');
       }
     }
     if (keys.includes('id')) clean.id = String(existing?.id ?? this.id());
@@ -132,15 +143,11 @@ export class Writer {
     if (table === 'entries') {
       this.add(q('DELETE FROM embeddings WHERE entry_id = ?', recordId));
       this.add(q('DELETE FROM entry_signals WHERE entry_id = ?', recordId));
-      if (tags && !(fingerprint && existing && input.stage === 'candidate' && existing.stage !== 'candidate')) {
+      if (tags) {
         this.add(q('DELETE FROM entry_tags WHERE entry_id = ?', recordId));
-        for (const tag of new Set(tags)) this.add(insert('entry_tags', { entry_id: recordId, tag }));
+        this.add(q('INSERT INTO entry_tags (entry_id, tag) SELECT ?, value FROM json_each(?)', recordId, JSON.stringify([...new Set(tags)])));
       }
-      if (fingerprint) {
-        this.found.set('seen:fingerprint:' + fingerprint, { fingerprint, entry_id: recordId });
-        this.add(insert('seen', { fingerprint, entry_id: recordId, first_seen: this.now },
-          'ON CONFLICT(fingerprint) DO UPDATE SET entry_id = CASE WHEN seen.entry_id = excluded.entry_id THEN seen.entry_id ELSE NULL END'));
-      }
+      if (fingerprint) this.remember(fingerprint, recordId);
       const tier = String(merged.stage === 'tracked' || merged.stage === undefined ? merged.visibility ?? 'owner' : 'owner');
       for (const [field, kind] of [['ring', 'ring_changed'], ['house_status', 'status_changed'], ['version', 'version_changed']]) {
         if (existing && clean[field] !== undefined && clean[field] !== existing[field]) this.event(kind, { entry_id: recordId, visibility: tier });
@@ -152,26 +159,31 @@ export class Writer {
     }
     if (table === 'sightings') this.event('new_sighting', { entry_id: clean.entry_id, source_id: clean.source_id, visibility: clean.visibility ?? 'owner' });
     if (run) {
-      const ledger = requireItem(await this.find('runs', 'id', run));
-      if (ledger.status === 'closed') reject(409, 'The run is already closed');
-      if (table === 'entries' || table === 'sources') {
-        const source = table === 'sources';
-        const key = source ? 'source_id' : 'entry_id';
-        this.add(upsert(source ? 'run_sources' : 'run_entries', { run_id: run, [key]: recordId, locator }, ['run_id', key]));
-      } else if (table === 'sightings') {
-        this.add(upsert('run_entries', { run_id: run, entry_id: clean.entry_id, locator }, ['run_id', 'entry_id']));
-        this.add(upsert('run_sources', { run_id: run, source_id: clean.source_id, locator }, ['run_id', 'source_id']));
+      const entry = table === 'entries' ? recordId : merged.entry_id as Value;
+      const source = table === 'sources' ? recordId : merged.source_id as Value;
+      if (entry) await this.touchRun(run, 'entry', entry, locator);
+      if (source) await this.touchRun(run, 'source', source, locator);
+      if (table === 'unlocks') {
+        await this.touchRun(run, 'entry', merged.technique_id as Value, locator);
+        await this.touchRun(run, 'entry', merged.model_id as Value, locator);
       }
+      if (table === 'proposals') this.add(insert('proposal_runs', { proposal_id: recordId, run_id: run }, 'ON CONFLICT DO NOTHING'));
     }
     this.event('write_' + table, {}, { id: recordId || null, run_id: run });
     return { id: recordId, action: existing ? 'updated' : 'created' };
   }
 
-  async touchRun(run: Value, kind: 'entry' | 'source', id: Value) {
+  private remember(fingerprint: Value, entry: string) {
+    this.found.set('seen:fingerprint:' + fingerprint, { fingerprint, entry_id: entry });
+    this.add(insert('seen', { fingerprint, entry_id: entry, first_seen: this.now },
+      'ON CONFLICT(fingerprint) DO UPDATE SET entry_id = CASE WHEN seen.entry_id = excluded.entry_id THEN seen.entry_id ELSE NULL END'));
+  }
+
+  async touchRun(run: Value, kind: 'entry' | 'source', id: Value, locator: Value = null) {
     const ledger = requireItem(await this.find('runs', 'id', run));
     if (ledger.status === 'closed') reject(409, 'The run is already closed');
     const key = kind + '_id';
-    this.add(upsert(kind === 'entry' ? 'run_entries' : 'run_sources', { run_id: run, [key]: id }, ['run_id', key]));
+    this.add(upsert(kind === 'entry' ? 'run_entries' : 'run_sources', { run_id: run, [key]: id, ...(locator == null ? {} : { locator }) }, ['run_id', key]));
   }
 
   async route(input: Row) {

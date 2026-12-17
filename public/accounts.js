@@ -139,11 +139,10 @@ register('runs', async ({ parts, signal }) => {
       '<div class="columns">' + panel('Entries', list(run.entries, row => entryLink(row.entry) + ' <small>' + h(row.locator) + '</small>')) + panel('Sources', list(run.sources, row => sourceLink(row.source) + ' <small>' + h(row.locator) + '</small>')) +
       panel('Proposals', list(run.proposals, row => h(row.destination) + ' - ' + h(title(row.disposition)))) + '</div>' + panel('Run attachments', list(run.reports, report => '<details><summary>' + h(title(report.kind)) + '</summary>' + (report.visibility !== 'owner' ? '<a href="/report/' + slug(report.id) + '">Shareable report</a>' : '') + '<div class="text-block">' + markdown(report.body) + '</div></details>')));
   }
-  const [result, entries, sources, proposals] = await Promise.all(['runs', 'run_entries', 'run_sources', 'proposals'].map(key => ownerGet(key, signal)));
+  const result = await ownerGet('runs', signal);
   return ownerPage('Runs', 'Intake sessions, sweeps, and follow-up work.', panel('Run ledger', table(['Run', 'Started', 'Sources', 'Proposals routed', 'Status', 'Notes'], result.items.map(run => {
-    const links = entries.items.filter(link => link.run_id === run.id);
-    return [`<a href="/runs/${slug(run.id)}">Run ${h(run.number)}</a>`, h(date(run.started_at)), h(sources.items.filter(item => item.run_id === run.id).length),
-      h(proposals.items.filter(item => links.some(link => link.entry_id === item.entry_id)).length), chip(title(run.status)), h(run.notes || run.summary)];
+    return [`<a href="/runs/${slug(run.id)}">Run ${h(run.number)}</a>`, h(date(run.started_at)), h(run.source_count),
+      h(run.proposals_routed), chip(title(run.status)), h(run.notes || run.summary)];
   }), 'Run ledger')));
 });
 

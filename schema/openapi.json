@@ -3199,6 +3199,47 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "Find a run by number",
+        "security": [
+          {
+            "AccessJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/page"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 error response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/svc/runs/{id}": {
@@ -3587,6 +3628,84 @@
         }
       }
     },
+    "/api/v1/svc/report-chunks/{id}": {
+      "post": {
+        "summary": "Append a numbered report part",
+        "security": [
+          {
+            "AccessJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "part",
+                  "body"
+                ],
+                "properties": {
+                  "part": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 64000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 error response",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/svc/batch": {
       "post": {
         "summary": "Write batch",
@@ -3698,6 +3817,18 @@
                   "run_id": {
                     "type": "string",
                     "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                  },
+                  "recheck_kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "deadline",
+                      "price",
+                      "release",
+                      null
+                    ]
                   }
                 },
                 "required": [
@@ -10205,6 +10336,18 @@
           "fingerprint": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+          },
+          "recheck_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "deadline",
+              "price",
+              "release",
+              null
+            ]
           }
         },
         "required": [
@@ -11674,6 +11817,11 @@
               "signed_in",
               "owner"
             ]
+          },
+          "parts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
           }
         },
         "required": [
@@ -12660,6 +12808,18 @@
                 "fingerprint": {
                   "type": "string",
                   "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+                },
+                "recheck_kind": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "deadline",
+                    "price",
+                    "release",
+                    null
+                  ]
                 }
               },
               "required": [
@@ -12668,7 +12828,7 @@
                 "kind"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "sources": {
             "type": "array",
@@ -12813,7 +12973,7 @@
                 "kind"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "facts": {
             "type": "array",
@@ -12930,7 +13090,7 @@
                 "value"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "sightings": {
             "type": "array",
@@ -13022,7 +13182,7 @@
                 }
               }
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "reports": {
             "type": "array",
@@ -13053,6 +13213,11 @@
                     "signed_in",
                     "owner"
                   ]
+                },
+                "parts": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16
                 }
               },
               "required": [
@@ -13060,7 +13225,7 @@
                 "body"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "fit": {
             "type": "array",
@@ -13192,7 +13357,7 @@
                 "basis"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "measurements": {
             "type": "array",
@@ -13256,7 +13421,7 @@
                 "value"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "links": {
             "type": "array",
@@ -13293,7 +13458,7 @@
                 "url"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           },
           "source-links": {
             "type": "array",
@@ -13338,9 +13503,10 @@
                 "url"
               ]
             },
-            "maxItems": 40
+            "maxItems": 3
           }
-        }
+        },
+        "description": "The sum of records across all collections must be between one and three."
       },
       "submissions_input": {
         "type": "object",

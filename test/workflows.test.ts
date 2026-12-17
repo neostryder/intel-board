@@ -135,6 +135,110 @@ describe('board workflows', () => {
     expect(await f.storage.all(f.q('SELECT id FROM proposals WHERE entry_id = ? AND destination = ?', entry_id, 'Sample destination'))).toHaveLength(1);
   });
 
+  it('atomically rejects closure when another client adds unresolved work', async () => {
+    const f = fixture();
+    const started = await f.request('/api/v1/svc/runs', 'seed', 'POST', { kind: 'sweep' });
+    const run = await started.json() as { id: string };
+    const batch = f.storage.batch;
+    let ready!: () => void;
+    let resume!: () => void;
+    const readyToClose = new Promise<void>(resolve => { ready = resolve; });
+    const added = new Promise<void>(resolve => { resume = resolve; });
+    f.storage.batch = async queries => {
+      if (queries.some(query => query.sql.startsWith('UPDATE runs') && query.values.includes('closed'))) {
+        ready();
+        await added;
+      }
+      await batch(queries);
+    };
+    const closing = f.request('/api/v1/svc/runs/' + run.id, 'seed', 'PATCH', { status: 'closed' });
+    await readyToClose;
+    const saved = await f.request('/api/v1/svc/entries', 'seed', 'POST', { run_id: run.id, slug: 'race-item', name: 'Sample race item', kind: 'tool' });
+    resume();
+    expect(saved.status).toBe(200);
+    expect((await closing).status).toBe(409);
+  });
+
+  it('enforces run-local routing, due dates, and the closed-run boundary', async () => {
+    const f = fixture();
+    const run = id(801);
+    const path = '/api/v1/svc/runs/' + run;
+    expect((await f.request('/api/v1/owner/route', 'owner', 'POST', { entry_id: id(15), destination: 'Unrelated plans', disposition: 'other' })).status).toBe(200);
+    expect((await f.request('/api/v1/owner/dispositions', 'owner', 'POST', { entry_id: id(15), disposition: 'done' })).status).toBe(200);
+    expect((await f.request(path, 'seed', 'PATCH', { status: 'closed' })).status).toBe(409);
+    expect((await f.request('/api/v1/svc/dispositions', 'seed', 'POST', { entry_id: id(15), run_id: run, disposition: 'picked', proposal: { destination: 'This run', disposition: 'other' } })).status).toBe(200);
+    expect((await f.request(path, 'seed', 'PATCH', { status: 'closed' })).status).toBe(200);
+    expect((await f.request(path, 'seed', 'PATCH', { status: 'open' })).status).toBe(409);
+    expect((await f.request('/api/v1/svc/reports', 'seed', 'POST', { run_id: run, kind: 'report', body: 'Late attachment' })).status).toBe(409);
+    f.db.exec("UPDATE entries SET last_checked = '2026-12-16T00:00:00Z', recheck_after = '2026-12-15T00:00:00Z' WHERE id = '" + id(1) + "'");
+    const { rechecks } = await f.get('/api/v1/svc/carryover', 'seed');
+    expect(rechecks).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: id(1) })]));
+  });
+
+  it('keeps a sweep candidate private and leaves tracked fingerprints unchanged on repeats', async () => {
+    const f = fixture();
+    const started = await f.request('/api/v1/svc/runs', 'seed', 'POST', { kind: 'sweep' });
+    const run = await started.json() as { id: string };
+    const base = { slug: 'sweep-item', name: 'CANARY_CANDIDATE_SWEEP', kind: 'tool', fingerprint: 'sweep-repeat' };
+    const first = await f.request('/api/v1/svc/entries', 'seed', 'POST', { ...base, stage: 'tracked', visibility: 'public', run_id: run.id });
+    expect(first.status).toBe(200);
+    const stored = await first.json() as { id: string };
+    expect(await f.get('/api/v1/entries/sweep-item', 'owner')).toMatchObject({ stage: 'candidate', visibility: 'owner' });
+    expect((await f.request('/api/v1/entries/sweep-item')).status).toBe(404);
+    expect((await f.request('/api/v1/owner/triage/' + stored.id, 'owner', 'PATCH', { stage: 'tracked', visibility: 'public' })).status).toBe(200);
+    f.db.prepare('UPDATE entries SET updated_at = ? WHERE id = ?').run('2026-01-01T00:00:00Z', stored.id);
+    const repeat = await f.request('/api/v1/svc/entries', 'seed', 'POST', { ...base, name: 'CANARY_CANDIDATE_REPEAT', stage: 'candidate', run_id: id(801) });
+    expect(await repeat.json()).toMatchObject({ id: stored.id, action: 'already_seen' });
+    expect(await f.get('/api/v1/entries/sweep-item')).toMatchObject({ name: base.name, updated_at: '2026-01-01T00:00:00Z' });
+    expect(await f.storage.all(f.q('SELECT entry_id FROM run_entries WHERE run_id = ? AND entry_id = ?', id(801), stored.id))).toHaveLength(1);
+  });
+
+  it('keeps each atomic sweep chunk within the Free statement budget', async () => {
+    const f = fixture();
+    const all = f.storage.all;
+    const batch = f.storage.batch;
+    const candidate = (number: number) => ({ slug: 'chunk-' + number, name: 'Sample chunk', kind: 'tool', fingerprint: 'chunk-' + number, tags: Array.from({ length: 30 }, (_, index) => 'tag-' + index) });
+    let queries = 0;
+    f.storage.all = async query => { queries++; return all(query); };
+    f.storage.batch = async statements => { queries += statements.length; await batch(statements); queries -= statements.length; };
+    for (let offset = 0; offset < 42; offset += 3) {
+      queries = 0;
+      const response = await f.request('/api/v1/svc/batch', 'seed', 'POST', { run_id: id(801), entries: [candidate(offset), candidate(offset + 1), candidate(offset + 2)] });
+      expect(response.status).toBe(200);
+      expect(queries).toBeLessThanOrEqual(50);
+    }
+    const oversized = await f.request('/api/v1/svc/batch', 'seed', 'POST', { entries: [0, 1, 2, 3].map(candidate) });
+    expect(oversized.status).toBe(422);
+  });
+
+  it('assembles report parts in order and preserves their visibility', async () => {
+    const f = fixture();
+    const created = await f.request('/api/v1/svc/reports', 'seed', 'POST', { run_id: id(801), kind: 'raw', body: '', parts: 2 });
+    expect(created.status).toBe(200);
+    const report = await created.json() as { id: string };
+    const path = '/api/v1/svc/report-chunks/' + report.id;
+    const read = '/api/v1/reports/' + report.id;
+    const second = 'CANARY_REPORT_CHUNK' + 'a'.repeat(60_000);
+    expect((await f.request(path, 'seed', 'POST', { part: 2, body: second })).status).toBe(200);
+    expect((await f.request(read, 'owner')).status).toBe(404);
+    expect((await f.request(path, 'seed', 'POST', { part: 1, body: 'First' })).status).toBe(200);
+    expect(await f.get(read, 'owner')).toMatchObject({ body: 'First' + second });
+    expect((await f.request(read)).status).toBe(404);
+    expect(await (await f.request('/api/v1/svc/export?tier=public', 'backup')).text()).not.toContain('CANARY_REPORT_CHUNK');
+  });
+
+  it('attributes routed proposals and independent fact writes to their actual runs', async () => {
+    const f = fixture();
+    const entry_id = id(1);
+    const first = id(801), second = id(802);
+    expect((await f.request('/api/v1/svc/facts', 'seed', 'POST', { run_id: first, entry_id, key: 'Check', value: 'Sample independent observation' })).status).toBe(200);
+    expect((await f.request('/api/v1/owner/route', 'owner', 'POST', { run_id: second, entry_id, destination: 'Sample destination', disposition: 'other' })).status).toBe(200);
+    const a = await f.get('/api/v1/owner/runs/' + first, 'owner');
+    const b = await f.get('/api/v1/owner/runs/' + second, 'owner');
+    expect(a).toMatchObject({ proposals_routed: 0, proposals: [], entries: expect.arrayContaining([expect.objectContaining({ entry_id })]) });
+    expect(b).toMatchObject({ proposals_routed: 1, proposals: [expect.objectContaining({ destination: 'Sample destination' })] });
+  });
+
   it('publishes ranking runs independently and computes safe signals', async () => {
     const f = fixture();
     const before = await f.get('/api/v1/arenas/local-language');

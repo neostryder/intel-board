@@ -12,7 +12,7 @@ export const rules = {
   entries: schema({
     slug: 'slug', name: 'text', kind: 'kind', summary: 'note', body_md: 'report', hosting: 'hosting', license_class: 'license_class',
     modality: 'text', size_label: 'text', active_params: 'number', vendor: 'text', maturity: 'maturity', cost_class: 'cost_class',
-    ring: 'ring', house_status: 'house_status', superseded_by: 'id', first_seen: 'date', last_checked: 'date', recheck_after: 'date',
+    ring: 'ring', house_status: 'house_status', superseded_by: 'id', first_seen: 'date', last_checked: 'date', recheck_after: 'date', recheck_kind: 'recheck_kind',
     visibility: 'visibility', stage: 'stage', family: 'text', version: 'text', parent_id: 'id', canonical_url: 'url', memory_gb: 'number',
   }, 'slug name kind'),
   entry_facts: schema({ entry_id: 'id', key: 'text', value: 'note', unit: 'text', source_id: 'id', verification: 'verification', observed_at: 'date', visibility: 'visibility', claimed_value: 'text', verified_value: 'text', verified_how: 'note' }, 'entry_id key value'),
@@ -30,7 +30,7 @@ export const rules = {
   assessment_entry_evidence: schema({ assessment_id: 'id', entry_id: 'id' }, 'assessment_id entry_id', 'assessment_id entry_id'),
   assessment_source_evidence: schema({ assessment_id: 'id', source_id: 'id' }, 'assessment_id source_id', 'assessment_id source_id'),
   runs: schema({ number: 'integer', kind: 'run_kind', started_at: 'date', status: 'run_status', summary: 'note', notes: 'note', outbox_ref: 'text' }, 'kind'),
-  run_reports: schema({ run_id: 'id', kind: 'slug', body: 'report', visibility: 'visibility' }, 'run_id kind body'),
+  run_reports: schema({ run_id: 'id', kind: 'slug', body: 'report', visibility: 'visibility', parts: 'integer' }, 'run_id kind'),
   needs: schema({ destination: 'text', title: 'text', source_ref: 'text', kind_of_find: 'text', status: 'text', priority_hint: 'text', last_confirmed: 'date' }, 'destination title'),
   entry_needs: schema({ entry_id: 'id', need_id: 'id' }, 'entry_id need_id', 'entry_id need_id'),
   leverage: schema({ entry_id: 'id', destination: 'text', need_id: 'id', note: 'note', effort: 'effort', risk: 'note', what_would_change_the_call: 'note' }, 'entry_id destination note effort'),

@@ -132,6 +132,11 @@
     "closed",
     "watching"
   ],
+  "recheck_kind": [
+    "deadline",
+    "price",
+    "release"
+  ],
   "effort": [
     "small",
     "medium",

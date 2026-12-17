@@ -71,7 +71,7 @@ export async function client(settings, webhook = false) {
   if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password) throw new Error('A valid origin is required');
   const secret = await select('credential', settings.credential)(settings);
   if (!secret && !settings['dev-service']) throw new Error('An access credential is required');
-  return async (path, data, requestKey) => {
+  return async (path, data, requestKey, method = data ? 'POST' : 'GET') => {
     const headers = { Accept: 'application/json' };
     if (secret && settings['client-id']) {
       headers['CF-Access-Client-Id'] = settings['client-id'];
@@ -83,7 +83,7 @@ export async function client(settings, webhook = false) {
     }
     if (data) headers['Content-Type'] = 'application/json';
     if (requestKey) headers['Idempotency-Key'] = requestKey;
-    const response = await select('transport', settings.transport)(new URL('/api/v1/svc/' + path, base), { headers, redirect: 'error', method: data ? 'POST' : 'GET', body: data ? JSON.stringify(data) : undefined });
+    const response = await select('transport', settings.transport)(new URL('/api/v1/svc/' + path, base), { headers, redirect: 'error', method, body: data ? JSON.stringify(data) : undefined });
     if (!response.ok) throw new Error('The service returned HTTP ' + response.status);
     const result = await response.json();
     if (webhook) await select('notifier', settings.notifier)(settings, { kind: 'service_request', status: response.status });

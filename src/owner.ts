@@ -39,14 +39,16 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
       if (!key) return page(records, url);
       const item = requireItem(records.find(row => row.id === key));
       if (resource !== 'runs') return item;
-      const [entries, sources, reports, proposals] = await Promise.all(['run_entries', 'run_sources', 'run_reports', 'proposals'].map(table => reader.workflow(table as WorkflowTable)));
+      const [entries, sources, reports, proposals] = await Promise.all([
+        reader.workflow('run_entries'), reader.workflow('run_sources'), reader.workflow('run_reports'), reader.runProposals(String(item.id)),
+      ]);
       const board = await reader.board();
       const runEntries = entries.filter(row => row.run_id === item.id);
       return { ...item,
         entries: runEntries.map(row => ({ ...row, entry: board.entries.find(entry => entry.id === row.entry_id) })),
         sources: sources.filter(row => row.run_id === item.id).map(row => ({ ...row, source: board.sources.find(source => source.id === row.source_id) })),
         reports: reports.filter(row => row.run_id === item.id),
-        proposals: proposals.filter(row => runEntries.some(link => link.entry_id === row.entry_id)),
+        proposals,
       };
     }
     return reject(404, 'Owner route not found');

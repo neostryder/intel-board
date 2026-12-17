@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { client, perUserConfig, runtime, select } from '../tools/runtime.mjs';
 
 describe('CLI adapter contracts', () => {
@@ -26,5 +33,27 @@ describe('CLI adapter contracts', () => {
     await select('notifier', 'command')(settings, {});
     expect(calls).toEqual([['provider', ['read']], ['notify', ['digest']]]);
     await select('notifier', 'none')(settings, {});
+  });
+
+  it('imports metadata-only CSV runs and preserves an existing run status', async () => {
+    const calls = [];
+    const server = createServer(async (request, response) => {
+      let text = '';
+      for await (const chunk of request) text += chunk.toString();
+      calls.push({ path: request.url, method: request.method, input: text ? JSON.parse(text) : null });
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify(request.method === 'GET' ? { items: [{ id: 'sample-run', status: 'watching' }] } : { id: 'sample-run', action: 'updated' }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const path = join(tmpdir(), 'intel import ' + randomUUID() + '.csv');
+    try {
+      await writeFile(path, 'run_number,run_kind,run_status,run_summary,slug,name\n1,intake,partial,Sample run,,\n');
+      await promisify(execFile)(process.execPath, ['tools/import-ledger', '--config', path + '.json', '--origin', 'http://127.0.0.1:' + server.address().port, '--input', path, '--dev-service', 'seed'], { windowsHide: true, env: { ...process.env, INTEL_ACCESS_TOKEN: '' } });
+      const writes = calls.filter(call => call.method !== 'GET');
+      expect(writes).toEqual([{ path: '/api/v1/svc/runs', method: 'POST', input: { number: 1, kind: 'intake', summary: 'Sample run' } }]);
+    } finally {
+      server.close();
+      await rm(path, { force: true });
+    }
   });
 });

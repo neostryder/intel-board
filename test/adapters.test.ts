@@ -5,6 +5,7 @@ import { adapters, ports } from '../src/adapters';
 import { base64url, d1Storage, fixedClock, hmac, q, systemClock } from '../src/ports';
 import type { D1 } from '../src/ports';
 import { fixture } from './fixture';
+import { migrations } from './sqlite';
 
 describe('adapter contracts', () => {
   it('runs transactions against real local D1 with foreign keys', async () => {
@@ -17,7 +18,7 @@ describe('adapter contracts', () => {
     });
     try {
       const db = await instance.getD1Database('DB');
-      for (const name of ['0001_board.sql', '0002_workflow.sql', '0003_record_guards.sql']) {
+      for (const name of migrations) {
         const sql = readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8');
         const statements = sql.match(/\s*(?:CREATE TRIGGER [\s\S]*?\nEND;|[^;]+;)/g) ?? [];
         for (const statement of statements) await db.prepare(statement.trim()).run();

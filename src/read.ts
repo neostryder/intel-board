@@ -3,6 +3,8 @@ import type { Principal, Row, Storage, Tier } from './ports';
 
 const tiers: Tier[] = ['public', 'signed_in', 'owner'];
 export const visible = (value: unknown, tier: Tier) => tiers.some((level, index) => value === level && index <= tiers.indexOf(tier));
+export const recheckDue = (row: Row, now: string) => row.stage === 'tracked' && Date.parse(String(row.recheck_after)) <= Date.parse(now) &&
+  (row.last_checked == null || Date.parse(String(row.last_checked)) < Date.parse(String(row.recheck_after)));
 const byId = (rows: Row[]) => new Map(rows.map(row => [row.id, row]));
 const by = (rows: Row[], column: string) => {
   const groups = new Map<unknown, Row[]>();
@@ -115,7 +117,7 @@ export class Reader {
     const items: Row[] = core.map(row => {
       const signal = signals.get(row.id);
       return {
-        ...expose(row, 'id slug name kind summary body_md hosting license_class modality size_label active_params vendor maturity cost_class ring house_status first_seen last_checked recheck_after visibility stage family version memory_gb created_at updated_at'),
+        ...expose(row, 'id slug name kind summary body_md hosting license_class modality size_label active_params vendor maturity cost_class ring house_status first_seen last_checked recheck_after recheck_kind visibility stage family version memory_gb created_at updated_at'),
         superseded_by: entries.has(row.superseded_by) ? row.superseded_by : null,
         parent_id: entries.has(row.parent_id) ? row.parent_id : null,
         releases: core.filter(child => child.kind === 'release' && child.parent_id === row.id).map(child => expose(child, 'id slug name version summary')),
@@ -138,14 +140,37 @@ export class Reader {
     return { entries: items, sources, sightings, arenas, events, supersessions: owner ? supersessions : supersessions.map(row => omit(row, 'reason')), contradictions };
   }
 
-  async reports() {
-    const rows = await this.storage.all(q('SELECT id, kind, body, visibility FROM run_reports ORDER BY id'));
-    return rows.filter(row => visible(row.visibility, this.principal.tier));
+  async reports(includeRun = false) {
+    const rows = await this.storage.all(q(`SELECT r.id, r.run_id, r.kind, r.visibility,
+      CASE WHEN r.parts IS NULL THEN r.body ELSE (SELECT group_concat(body, '') FROM
+        (SELECT body FROM run_report_chunks WHERE report_id = r.id ORDER BY part)) END AS body
+      FROM run_reports r WHERE r.parts IS NULL OR r.parts = (SELECT count(*) FROM run_report_chunks WHERE report_id = r.id)
+      ORDER BY r.id`));
+    return rows.filter(row => visible(row.visibility, this.principal.tier)).map(row => includeRun && this.principal.tier === 'owner' ? row : omit(row, 'run_id'));
   }
 
   async workflow(table: WorkflowTable) {
     if (this.principal.tier !== 'owner' || !workflowTables.includes(table)) return [];
+    if (table === 'run_reports') return this.reports(true);
+    if (table === 'runs') return this.storage.all(q(`SELECT runs.*,
+      (SELECT count(*) FROM proposal_runs WHERE run_id = runs.id) AS proposals_routed,
+      (SELECT count(*) FROM run_sources WHERE run_id = runs.id) AS source_count FROM runs ORDER BY id`));
     return this.storage.all(q('SELECT * FROM ' + table));
+  }
+
+  async unresolvedRuns() {
+    if (this.principal.tier !== 'owner') return [];
+    return this.storage.all(q('SELECT run_id, entry_id FROM run_unresolved'));
+  }
+
+  async runProposals(run: string) {
+    if (this.principal.tier !== 'owner') return [];
+    return this.storage.all(q('SELECT p.* FROM proposals p JOIN proposal_runs pr ON p.id = pr.proposal_id WHERE pr.run_id = ? ORDER BY p.id', run));
+  }
+
+  async runsByNumber(number: number) {
+    if (this.principal.role !== 'ingest') return [];
+    return this.storage.all(q('SELECT id, number, status FROM runs WHERE number = ?', number));
   }
 
   async personal(table: PersonalTable) {

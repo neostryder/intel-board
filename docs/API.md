@@ -32,19 +32,20 @@ The `ingest` role can write records under `/svc`. The `reader` role can read sco
 
 | Path | Operation |
 | --- | --- |
-| `POST /svc/runs`, `PATCH /svc/runs/{id}` | Open, annotate, or close a run. A run closes after every item has a terminal decision, a dated watch, or a pick with a routed proposal. |
-| `POST /svc/batch` | Atomically upsert up to 80 records, with up to 40 records per collection. The body can carry a shared `run_id`. |
+| `POST /svc/runs`, `PATCH /svc/runs/{id}`, `GET /svc/runs?number=...` | Open, annotate, close, or look up a run. A run closes when every item is declined, watching with a date, or picked or done with a proposal routed in that run. A closed run rejects new records and attachments. |
+| `POST /svc/batch` | Atomically upsert up to three records per request. The body can carry a shared `run_id`. Submit each sweep chunk with its own stable idempotency key. |
 | `POST /svc/entries`, `/svc/facts`, `/svc/links` | Upsert entries and write facts or links. |
 | `POST /svc/sources`, `/svc/source-series`, `/svc/source-links`, `/svc/sightings` | Maintain source records and attach evidence. |
 | `POST /svc/arenas`, `/svc/criteria`, `/svc/members`, `/svc/assessments` | Upsert arenas, define criteria and members, or append a draft evaluation. |
 | `POST /svc/reports`, `/svc/host-profiles`, `/svc/fit`, `/svc/tricks`, `/svc/measurements`, `/svc/unlocks` | Save owner research records and attachments. |
-| `PATCH /svc/rechecks/{id}` | Set or clear a recheck date. |
+| `POST /svc/report-chunks/{id}` | Upload one numbered part to a chunked report. Each part is immutable and limited to 64,000 UTF-8 bytes. |
+| `PATCH /svc/rechecks/{id}` | Set or clear a recheck date, with an optional `recheck_kind` of `deadline`, `price`, or `release`. |
 | `GET /svc/pending-submissions`, `POST /svc/assessed/{id}` | Read owner-approved submissions and link them to assessed entries. The optional `run_id` records the assessment in the run ledger. |
 | `GET /svc/carryover`, `/svc/seen`, `/svc/supersession-candidates`, `/svc/dispositions` | Read undecided work, passed triggers, fingerprint matches, replacement suggestions, and choice history. |
 | `POST /svc/dispositions` | Append a decision with `entry_id` and an optional `disposition` of `picked`, `deferred`, `watching`, or `done`. The default is `watching`. A pick can include a `proposal` with a `destination` and proposal `disposition` such as `build_feature`. The optional `run_id` records the decision and proposal in the run. The ingest role gets 403 for `declined`. |
 | `GET /svc/changes`, `/svc/export` | Read current changes or retrieve the versioned export. `tier=public` returns the publication-safe file set. |
 
-A batch can resolve missing entry and source IDs using `entry_slug` and `source_url` after processing the entry and source collections. Request field names and enums appear in OpenAPI. This is a small sample batch.
+A batch can resolve missing entry and source IDs using `entry_slug` and `source_url` after processing the entry and source collections. Sweep, dream, exchange, submission, and fingerprinted harvests create owner-only candidates. Known fingerprints return `action: already_seen` and can attach the existing ID to a run. The original record stays intact. A chunked report starts with `body: ""` and `parts` between 1 and 16. The parts use indexes starting at 1, and the assembled report is visible after every part arrives. Request field names and enums appear in OpenAPI. This is a small sample batch.
 
 ```json
 {

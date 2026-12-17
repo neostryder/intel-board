@@ -25,8 +25,8 @@ The vocabulary is stored in `schema/vocab.json` and re-exported by `src/vocab.ts
 
 ## Intake and workflow
 
-`runs` has an immutable identifier and a unique display number. `run_entries` and `run_sources` link records with optional locators. `run_reports` stores bounded synthesis, candidate tables, and other attachments. `seen` gives a stable fingerprint to each harvested item and prevents duplicates in a sweep.
+`runs` has an immutable identifier and a unique display number. `run_entries` and `run_sources` link records with optional locators. Database guards evaluate run closure and stop late intake in the same transaction as writes. `run_reports` stores synthesis, candidate tables, and other attachments. `run_report_chunks` stores numbered parts, which are projected in order only when complete. `seen` gives a stable fingerprint to each harvested item and prevents duplicates in a sweep.
 
-`needs`, `entry_needs`, and `leverage` connect findings to destinations and open problems. `proposals` and `external_refs` record where a finding is routed. `dispositions` records append-only owner choices and scheduled watch triggers. `notifier_queue` stores retryable delivery records.
+`needs`, `entry_needs`, and `leverage` connect findings to destinations and open problems. `proposals` and `external_refs` record where a finding is routed. `proposal_runs` attributes a route to its originating run. Old proposals have no attribution unless someone routes them in a named run. `dispositions` records append-only choices and scheduled watch triggers. `notifier_queue` stores retryable delivery records.
 
 `host_profiles` and `fit_assessments` capture private measurements, estimated memory, engine details, and model fit. `tricks`, `measurements`, and `unlocks` record technique status, baselines, recipes, and unlock relationships. Public dossier memory chips use the generalized entry size field, which is independent from host profiles.
