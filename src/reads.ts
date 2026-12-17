@@ -2,7 +2,7 @@ import type { RequestScope } from './gate';
 import { cosine, page, reject, requireItem, similarity, words } from './http';
 import { q, setting } from './ports';
 import type { Row } from './ports';
-import { Reader } from './read';
+import { Reader, recheckDue } from './read';
 import { quadrants, vocab } from './vocab';
 
 export type Board = Awaited<ReturnType<Reader['board']>>;
@@ -30,22 +30,23 @@ export function quadrant(scope: RequestScope, kind: string) {
   return quadrants[kind] ?? 'Concepts';
 }
 
-export function filterEntries(scope: RequestScope, entries: Row[], semantic = false) {
+export function filterEntries(scope: RequestScope, entries: Row[], arenas: Row[], semantic = false) {
   const params = scope.url.searchParams;
   const includes = searchTerms(params.get('include_terms'));
   const excludes = searchTerms(params.get('exclude_terms'));
   const query = (params.get('q') ?? '').normalize('NFKC').trim().toLowerCase().slice(0, 160);
   const tags = params.getAll('tag');
   const arena = params.get('arena');
+  const members = arena ? new Set(arenas.find(row => row.slug === arena || row.id === arena)?.members as string[] | undefined) : null;
   const kindGroup = params.get('quadrant');
   const today = scope.ports.clock.now().toISOString();
   const result = entries.filter(row => {
     if (row.kind === 'release' || (params.get('stage') === null && row.stage !== 'tracked')) return false;
     if (Object.entries(filters).some(([param, column]) => params.has(param) && !params.getAll(param).flatMap(v => v.split(',')).includes(String(row[column])))) return false;
     if (tags.some(tag => !(row.tags as string[]).includes(tag))) return false;
-    if (arena && !rows(row.standings).some(item => item.slug === arena)) return false;
+    if (members && !members.has(String(row.id))) return false;
     if (kindGroup && quadrant(scope, String(row.kind)) !== kindGroup) return false;
-    if (params.get('due') === 'true' && (!row.recheck_after || String(row.recheck_after) > today)) return false;
+    if (params.get('due') === 'true' && !recheckDue(row, today)) return false;
     if (params.has('memory_max') && (row.memory_gb == null || Number(row.memory_gb) > Number(params.get('memory_max')))) return false;
     const text = searchable(row);
     return includes.every(term => text.includes(term)) && excludes.every(term => !text.includes(term)) && (semantic || !query || query.split(/\s+/).every(term => text.includes(term)));
@@ -77,13 +78,13 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
         const needs = await reader.workflow('needs');
         return { ...entry, ...Object.fromEntries(groups), needs: needs.filter(need => (groups[2][1] as Row[]).some(link => link.need_id === need.id)) };
       }
-      const result = page(filterEntries(scope, board.entries), url);
+      const result = page(filterEntries(scope, board.entries, board.arenas), url);
       const fields = url.searchParams.get('fields')?.split(',').filter(Boolean);
       if (fields) result.items = result.items.map(row => Object.fromEntries(Object.entries(row).filter(([field]) => field === 'id' || fields.includes(field))));
       return result;
     }
     case 'radar': {
-      const entries = filterEntries(scope, board.entries).map(row => ({
+      const entries = filterEntries(scope, board.entries, board.arenas).map(row => ({
         id: row.id, slug: row.slug, name: row.name, kind: row.kind, ring: row.ring, summary: row.summary,
         quadrant: quadrant(scope, String(row.kind)), heat: row.heat,
       }));
@@ -91,7 +92,10 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       const counts = Object.fromEntries(['Models', 'Tools', 'Techniques', 'Concepts'].map(group => [group, entries.filter(row => row.quadrant === group).length]));
       return { entries, rings, quadrants: counts };
     }
-    case 'sources': return key ? find(board.sources, key) : page(board.sources, url);
+    case 'sources': {
+      const kinds = url.searchParams.getAll('kind');
+      return key ? find(board.sources, key) : page(board.sources.filter(row => !kinds.length || kinds.includes(String(row.kind))), url);
+    }
     case 'sightings': return key ? find(board.sightings, key) : page(board.sightings.filter(row => !url.searchParams.has('entry') || row.entry_id === url.searchParams.get('entry')), url);
     case 'arenas': return key ? find(board.arenas, key) : page(board.arenas, url);
     case 'compare': {
@@ -105,7 +109,7 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       const text = (url.searchParams.get('q') ?? '').trim().slice(0, 160);
       const query = words(text);
       const vector = text ? await ports.embedder.embed(text) : null;
-      const entries = filterEntries(scope, board.entries, Boolean(vector));
+      const entries = filterEntries(scope, board.entries, board.arenas, Boolean(vector));
       const tokens = [...query].slice(0, 12);
       const indexed = tokens.length ? await ports.storage.all(q('SELECT entry_id FROM entry_fts WHERE entry_fts MATCH ? ORDER BY rank LIMIT 100',
         tokens.map(token => '"' + token + '"').join(' AND '))) : [];

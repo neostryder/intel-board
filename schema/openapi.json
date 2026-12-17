@@ -415,6 +415,19 @@
               "minimum": 1,
               "maximum": 100
             }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Repeat to select multiple source kinds before paging.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true
           }
         ],
         "responses": {
@@ -4693,7 +4706,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {
@@ -4792,7 +4806,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {
@@ -5115,7 +5130,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {
@@ -5517,7 +5533,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {
@@ -7024,7 +7041,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {
@@ -7520,7 +7538,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {
@@ -7688,7 +7707,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Opaque key from the collection item."
           }
         ],
         "responses": {

@@ -324,4 +324,26 @@ describe('board workflows', () => {
     expect(await (await f.request(route + '/' + proposed.id, 'owner', 'PATCH', { disposition: 'upgrade' })).json()).toMatchObject({ id: proposed.id, action: 'updated' });
     expect(await f.get('/api/v1/owner/proposals/' + proposed.id, 'owner')).toMatchObject({ ...proposal, disposition: 'upgrade' });
   });
+
+  it('filters sources and unranked arena members before pagination', async () => {
+    const f = fixture();
+    f.db.prepare('INSERT INTO arena_members (arena_id,entry_id) VALUES (?,?)').run(id(111), id(2));
+    expect(await f.get('/api/v1/entries?arena=local-language')).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: id(2) })]) });
+    expect(await f.get('/api/v1/sources?kind=paper&limit=1')).toMatchObject({ items: [{ kind: 'paper' }] });
+    f.db.exec("UPDATE entries SET last_checked = '2026-12-16', recheck_after = '2026-12-15' WHERE id = '" + id(1) + "'");
+    expect((await f.get('/api/v1/entries?due=true')).items).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: id(1) })]));
+  });
+
+  it('paginates and resolves composite owner records by their returned key', async () => {
+    const f = fixture();
+    const path = '/api/v1/owner/run_entries';
+    const first = await f.get(path + '?limit=1', 'owner');
+    const firstRow = (first.items as Record<string, unknown>[])[0];
+    const next = await f.request(path + '?limit=1&cursor=' + first.next_cursor, 'owner');
+    expect(next.status).toBe(200);
+    const detail = await f.request(path + '/' + firstRow.key, 'owner');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toEqual(firstRow);
+    expect((await f.request(path + '?cursor=invalid', 'owner')).status).toBe(400);
+  });
 });

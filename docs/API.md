@@ -4,6 +4,8 @@ The REST prefix is `/api/v1`. [OpenAPI](../schema/openapi.json) describes paths,
 
 Lists return `items`, `next_cursor`, and `total`. A cursor identifies the last visible item in that result. The next request keeps the same filters and sort. The default limit is 50, and the maximum is 100. Use UTC dates for `since` and rechecks.
 
+Owner collections with composite keys return a `key` for each item. For example, `/owner/run_entries/{id}` accepts the returned `key` in the `{id}` position. Clients treat this key and page cursors as opaque values.
+
 ## Board reads
 
 | Path | Response |
@@ -18,7 +20,7 @@ Lists return `items`, `next_cursor`, and `total`. A cursor identifies the last v
 | `/vocab`, `/stats` | Controlled terms and visible counts. |
 | `/reports`, `/reports/{id}` | Run attachments that have an explicit public or signed-in visibility. The response omits the private run record. |
 
-Entry filters include `kind`, `ring`, `status`, `hosting`, `license`, `maturity`, `cost`, `tag`, `arena`, `q`, `modality`, `vendor`, `size`, `quadrant`, `stage`, `due`, and `memory_max`. Repeat tags to require all of them. The comma-separated `include_terms` and `exclude_terms` filters run over visible searchable fields. Use `sort=-updated_at` for descending order and `fields=name,slug,ring` for a smaller entry projection. The projection always includes `id`.
+Entry filters include `kind`, `ring`, `status`, `hosting`, `license`, `maturity`, `cost`, `tag`, `arena`, `q`, `modality`, `vendor`, `size`, `quadrant`, `stage`, `due`, and `memory_max`. `arena` matches visible membership, and `due=true` matches rechecks whose date has passed without a newer check. Repeat tags to require all of them. The comma-separated `include_terms` and `exclude_terms` filters run over visible searchable fields. Use `sort=-updated_at` for descending order and `fields=name,slug,ring` for a smaller entry projection. The projection always includes `id`. The sources list accepts one or more `kind` parameters before pagination.
 
 ## Account and owner paths
 

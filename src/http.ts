@@ -55,7 +55,7 @@ export function json(request: Request, principal: Principal, value: unknown, sta
   return representation(request, principal, JSON.stringify(value), 'application/json; charset=utf-8', status);
 }
 
-export function page(items: Row[], url: URL) {
+export function page(items: Row[], url: URL, key = (row: Row) => String(row.id)) {
   const limitValue = Number(url.searchParams.get('limit') ?? 50);
   const limit = Number.isSafeInteger(limitValue) ? Math.max(1, Math.min(100, limitValue)) : 50;
   let start = 0;
@@ -63,13 +63,13 @@ export function page(items: Row[], url: URL) {
   if (cursor) {
     try {
       const id = new TextDecoder().decode(unbase64(cursor));
-      start = items.findIndex(item => item.id === id) + 1;
+      start = items.findIndex(item => key(item) === id) + 1;
       if (!start) reject(400, 'Cursor no longer matches this result');
     } catch { reject(400, 'Cursor no longer matches this result'); }
   }
   return {
     items: items.slice(start, start + limit),
-    next_cursor: start + limit < items.length ? base64url(new TextEncoder().encode(String(items[start + limit - 1].id))) : null,
+    next_cursor: start + limit < items.length ? base64url(new TextEncoder().encode(key(items[start + limit - 1]))) : null,
     total: items.length,
   };
 }

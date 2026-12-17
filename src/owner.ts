@@ -2,7 +2,7 @@ import type { RequestScope } from './gate';
 import { body, page, reject, requireItem } from './http';
 import { q, setting } from './ports';
 import type { Row } from './ports';
-import { Reader, workflowTables } from './read';
+import { Reader, workflowKey, workflowTables } from './read';
 import type { WorkflowTable } from './read';
 import { guardRanking, rankChanges } from './ranking';
 import { array, record, value } from './rules';
@@ -36,9 +36,9 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     }
     if (resource === 'candidates') return page((await reader.board()).entries.filter(row => row.stage === 'candidate'), url);
     if (hasWorkflow(resource)) {
-      const records = await reader.workflow(resource);
-      if (!key) return page(records, url);
-      const item = requireItem(records.find(row => row.id === key));
+      const records = await reader.workflowCollection(resource);
+      if (!key) return page(records, url, workflowKey);
+      const item = requireItem(records.find(row => workflowKey(row) === key));
       if (resource !== 'runs') return item;
       const [entries, sources, reports, proposals] = await Promise.all([
         reader.workflow('run_entries'), reader.workflow('run_sources'), reader.workflow('run_reports'), reader.runProposals(String(item.id)),

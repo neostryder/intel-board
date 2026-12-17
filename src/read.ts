@@ -1,4 +1,4 @@
-import { q } from './ports';
+import { base64url, q } from './ports';
 import type { Principal, Row, Storage, Tier } from './ports';
 import { rechecks, watchTriggers } from './signal-queries';
 
@@ -24,6 +24,11 @@ export const workflowTables = [
   'external_refs', 'dispositions', 'host_profiles', 'fit_assessments', 'tricks', 'measurements', 'unlocks', 'duplicate_suggestions',
 ] as const;
 export type WorkflowTable = typeof workflowTables[number];
+const workflowKeys: Partial<Record<WorkflowTable, string[]>> = {
+  run_sources: ['run_id', 'source_id'], run_entries: ['run_id', 'entry_id'], seen: ['fingerprint'],
+  entry_needs: ['entry_id', 'need_id'], tricks: ['entry_id'], unlocks: ['technique_id', 'model_id'],
+  duplicate_suggestions: ['entry_id', 'other_id'],
+};
 export const personalTables = ['user_states', 'user_notes', 'watches', 'saved_presets', 'submissions'] as const;
 export type PersonalTable = typeof personalTables[number];
 const boardTables = [
@@ -169,6 +174,13 @@ export class Reader {
     return this.storage.all(q('SELECT * FROM ' + table));
   }
 
+  async workflowCollection(table: WorkflowTable) {
+    const keys = workflowKeys[table];
+    const rows = await this.workflow(table);
+    const ordered = rows.map(row => keys ? { ...row, key: base64url(new TextEncoder().encode(JSON.stringify(keys.map(key => row[key])))) } : row);
+    return ordered.sort((a, b) => workflowKey(a).localeCompare(workflowKey(b), 'en'));
+  }
+
   async unresolvedRuns() {
     if (this.principal.tier !== 'owner') return [];
     return this.storage.all(q('SELECT run_id, entry_id FROM run_unresolved'));
@@ -247,3 +259,5 @@ export class Reader {
     return row ?? null;
   }
 }
+
+export const workflowKey = (row: Row) => String(row.key ?? row.id);

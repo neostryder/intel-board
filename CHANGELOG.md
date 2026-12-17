@@ -22,6 +22,8 @@
 - [owner] Criteria and proposals support revisions. Historical rankings retain their criteria and ties.
 - [owner] Signal computation resumes from persisted cursors, and scheduled deliveries use durable claims and stable keys.
 - [signed_in] The activity ribbon matches watch triggers as soon as a visible event is written.
+- [public] Source kinds and visible arena membership filter the full result before pagination.
+- [owner] Composite workflow collections have stable cursors and detail keys.
 
 ### Security
 
