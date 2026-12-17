@@ -115,8 +115,15 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
   } else if (resource === 'assessments' && !id) {
     output = await writer.assessment(input);
   } else if (resource === 'rechecks' && id) {
+    if (input.recheck_after === undefined || Object.keys(input).some(key => !['recheck_after', 'run_id'].includes(key))) reject(422, 'Invalid recheck fields');
     output = await writer.save('entries', { recheck_after: input.recheck_after, ...(input.run_id ? { run_id: input.run_id } : {}) }, id);
   } else if (resource === 'assessed' && id) {
+    if (Object.keys(input).some(key => !['resulting_entry_id', 'run_id'].includes(key))) reject(422, 'Unexpected assessment field');
+    const run = value('id', input.run_id ?? null);
+    if (run) {
+      const ledger = requireItem(await writer.find('runs', 'id', run));
+      if (ledger.status === 'closed') reject(409, 'The run is already closed');
+    }
     const row = requireItem(await writer.find('submissions', 'id', id));
     if (row.state !== 'approved' && row.state !== 'assessed') reject(409, 'Submission is not approved');
     const entry = value('id', input.resulting_entry_id);
@@ -125,6 +132,10 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     if (row.state === 'approved') {
       writer.add(q('UPDATE submissions SET state = ?, resulting_entry_id = ? WHERE id = ? AND state = ?', 'assessed', entry, id, 'approved'));
       writer.event('submission_assessed', { user_id: String(row.user_id), visibility: 'signed_in' });
+      if (run) {
+        writer.add(q('INSERT INTO run_entries (run_id, entry_id) VALUES (?, ?) ON CONFLICT DO NOTHING', run, entry));
+        writer.event('submission_assessed_in_run', { entry_id: entry }, { submission_id: id, run_id: run });
+      }
     }
     output = { id, state: 'assessed' };
   } else if (Object.hasOwn(backed, resource)) {

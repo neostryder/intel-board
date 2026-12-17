@@ -20,7 +20,7 @@ const tools = {
   add_sighting: { description: 'Attach a sighting to an entry and source.', properties: { sighting: object }, required: ['sighting'], write: 'sightings' },
   post_assessment: { description: 'Append a draft assessment.', properties: { assessment: object }, required: ['assessment'], write: 'assessments' },
   list_pending_submissions: { description: 'List owner-approved submissions.', properties: { cursor: string }, required: [], write: 'pending-submissions' },
-  mark_submission_assessed: { description: 'Link an approved submission to an entry.', properties: { id: string, resulting_entry_id: string }, required: ['id', 'resulting_entry_id'], write: 'assessed' },
+  mark_submission_assessed: { description: 'Link an approved submission to an entry.', properties: { id: string, resulting_entry_id: string, run_id: string }, required: ['id', 'resulting_entry_id'], write: 'assessed' },
 };
 type Tool = keyof typeof tools;
 
@@ -70,7 +70,7 @@ export async function mcp(scope: RequestScope) {
     else if (name === 'list_pending_submissions') result = await serviceRead(call, 'pending-submissions');
     else if ('write' in tool) {
       const key = name === 'mark_submission_assessed' ? String(args.id) : undefined;
-      const input = key ? { resulting_entry_id: args.resulting_entry_id } : record(args[tool.required[0]]);
+      const input = key ? { resulting_entry_id: args.resulting_entry_id, ...(args.run_id ? { run_id: args.run_id } : {}) } : record(args[tool.required[0]]);
       alternate.pathname = '/api/v1/svc/' + tool.write + (key ? '/' + encodeURIComponent(key) : '');
       result = await serviceWrite(call, tool.write, key, input);
     }

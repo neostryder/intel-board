@@ -39,7 +39,7 @@ The `ingest` role can write records under `/svc`. The `reader` role can read sco
 | `POST /svc/arenas`, `/svc/criteria`, `/svc/members`, `/svc/assessments` | Upsert arenas, define criteria and members, or append a draft evaluation. |
 | `POST /svc/reports`, `/svc/host-profiles`, `/svc/fit`, `/svc/tricks`, `/svc/measurements`, `/svc/unlocks` | Save owner research records and attachments. |
 | `PATCH /svc/rechecks/{id}` | Set or clear a recheck date. |
-| `GET /svc/pending-submissions`, `POST /svc/assessed/{id}` | Read owner-approved submissions and link them to assessed entries. |
+| `GET /svc/pending-submissions`, `POST /svc/assessed/{id}` | Read owner-approved submissions and link them to assessed entries. The optional `run_id` records the assessment in the run ledger. |
 | `GET /svc/carryover`, `/svc/seen`, `/svc/supersession-candidates`, `/svc/dispositions` | Read undecided work, passed triggers, fingerprint matches, replacement suggestions, and choice history. |
 | `GET /svc/changes`, `/svc/export` | Read current changes or retrieve the versioned export. `tier=public` returns the publication-safe file set. |
 

@@ -41,6 +41,16 @@ register('arenas', async ({ signal }) => {
   ))) + '</div>' + (!result.items.length ? empty('No arenas are visible.') : '');
 });
 
+function rankHistory(assessment, previous) {
+  const groups = Object.values(Object.groupBy(assessment.scores, score => score.entry_id));
+  return table(['Rank', 'Entry', 'Previous rank', 'Scores'], groups.sort((a, b) => a[0].rank - b[0].rank).map(scores => {
+    const row = scores[0];
+    const prior = previous?.scores.find(item => item.entry_id === row.entry_id);
+    return [h(row.rank), entryLink({ slug: row.entry_slug, name: row.entry_name }), prior ? h(prior.rank) : 'Unranked',
+      join(scores.map(score => '<div>' + h(score.criterion) + ' <strong>' + h(score.score) + '</strong></div>'))];
+  }), 'Historical rankings');
+}
+
 function leaderboard(assessment, previous) {
   if (!assessment) return empty('This arena has no published rankings.');
   const rows = Object.values(Object.groupBy(assessment.scores, score => score.entry_id)).sort((a, b) => a[0].rank - b[0].rank);
@@ -54,7 +64,7 @@ function leaderboard(assessment, previous) {
 register('arena', async ({ parts, signal }) => {
   const arena = await api('arenas/' + slug(parts[0]), { signal });
   const past = arena.history.filter(item => item.status === 'published')[1];
-  return heading(arena.name, arena.description) + `<div class="stack">${panel('Leaderboard', '<form action="/compare" method="get" data-compare>' + leaderboard(arena.latest, past) + (arena.latest ? '<p><button class="primary" type="submit">Compare selected entries</button></p><p data-compare-status role="status"></p>' : '') + '</form>')}<div class="columns">${panel('Criteria', table(['Criterion', 'Meaning', 'Weight'], arena.criteria.map(item => [h(item.name), h(item.meaning), h(item.weight)])))}${panel('Ranking history', list(arena.history, item => '<details><summary>' + h(date(item.run_at)) + ' - ' + h(title(item.status)) + '</summary><p>' + h(item.summary) + '</p><p>' + h(item.ranker_label) + '</p>' + (role.tier === 'owner' ? mutation('owner/assessments/' + item.id, 'PATCH', '<div class="form-grid"><label>Status<select name="status">' + options(['draft', 'published'], item.status) + '</select></label><label>Visibility<select name="visibility">' + options(['public', 'signed_in', 'owner'], item.visibility) + '</select></label></div>', 'Save publication') : '') + '</details>'))}</div></div>`;
+  return heading(arena.name, arena.description) + `<div class="stack">${panel('Leaderboard', '<form action="/compare" method="get" data-compare>' + leaderboard(arena.latest, past) + (arena.latest ? '<p><button class="primary" type="submit">Compare selected entries</button></p><p data-compare-status role="status"></p>' : '') + '</form>')}<div class="columns">${panel('Criteria', table(['Criterion', 'Meaning', 'Weight'], arena.criteria.map(item => [h(item.name), h(item.meaning), h(item.weight)])))}${panel('Ranking history', list(arena.history, item => '<details><summary>' + h(date(item.run_at)) + ' - ' + h(title(item.status)) + '</summary><p>' + h(item.summary) + '</p><p>' + h(item.ranker_label) + '</p>' + rankHistory(item, arena.history.slice(arena.history.indexOf(item) + 1).find(previous => previous.status === 'published')) + (role.tier === 'owner' ? mutation('owner/assessments/' + item.id, 'PATCH', '<div class="form-grid"><label>Status<select name="status">' + options(['draft', 'published'], item.status) + '</select></label><label>Visibility<select name="visibility">' + options(['public', 'signed_in', 'owner'], item.visibility) + '</select></label></div>', 'Save publication') : '') + '</details>'))}</div></div>`;
 });
 
 register('compare', async ({ url: location, signal }) => {

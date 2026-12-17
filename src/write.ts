@@ -67,6 +67,12 @@ export class Writer {
     if (!existing) clean = validate(table, input, false, extras);
     const effective = { ...existing, ...clean };
     if (table === 'entries') {
+      if (this.scope.principal.role === 'ingest') {
+        if (clean.stage === 'archived' || (existing?.stage === 'candidate' && clean.stage === 'tracked') || (existing?.stage === 'archived' && clean.stage === 'tracked')) reject(403, 'An owner must triage the entry');
+        const levels = ['public', 'signed_in', 'owner'];
+        if (existing && clean.visibility && clean.stage !== 'candidate' && existing.stage !== 'candidate' &&
+            levels.indexOf(String(clean.visibility)) < levels.indexOf(String(existing.visibility))) reject(403, 'An owner must expand visibility');
+      }
       if (fingerprint && existing && clean.stage === 'candidate' && existing.stage !== 'candidate') clean = {};
       if (clean.stage === 'candidate' || (clean.stage === undefined && existing?.stage === 'candidate')) clean.visibility = 'owner';
       if (effective.kind === 'release' && !effective.parent_id) reject(422, 'A release requires a parent entry');

@@ -46,7 +46,8 @@ describe('board workflows', () => {
     expect(await (await f.request('/api/v1/svc/pending-submissions', 'seed')).text()).not.toContain(clean.id);
     expect((await f.request('/api/v1/owner/submissions/' + clean.id, 'owner', 'PATCH', { state: 'approved' })).status).toBe(200);
     expect(await (await f.request('/api/v1/svc/pending-submissions', 'seed')).text()).toContain(clean.id);
-    expect((await f.request('/api/v1/svc/assessed/' + clean.id, 'seed', 'POST', { resulting_entry_id: id(1) })).status).toBe(200);
+    expect((await f.request('/api/v1/svc/assessed/' + clean.id, 'seed', 'POST', { resulting_entry_id: id(1), run_id: id(801) })).status).toBe(200);
+    expect(await f.storage.all(f.q('SELECT entry_id FROM run_entries WHERE run_id = ? AND entry_id = ?', id(801), id(1)))).toHaveLength(1);
     expect(await (await f.request('/api/v1/me/submissions', 'member')).text()).toContain('assessed');
     expect((await f.request('/api/v1/owner/submissions/' + flagged.id, 'owner', 'PATCH', { state: 'declined' })).status).toBe(422);
     expect((await f.request('/api/v1/owner/submissions/' + flagged.id, 'owner', 'PATCH', { state: 'declined', decline_reason: 'Sample reason' })).status).toBe(200);
@@ -70,6 +71,9 @@ describe('board workflows', () => {
     expect((await f.storage.all(f.q('SELECT * FROM seen WHERE fingerprint = ?', 'fixture-candidate')))).toHaveLength(1);
     expect(await (await f.request('/api/v1/svc/seen?fingerprints=fixture-candidate,missing', 'seed')).text()).toContain('"seen":true');
     expect(await (await f.request('/api/v1/entries', 'guest')).text()).not.toContain('Sample candidate');
+    const created = JSON.parse(saved).items[0].id as string;
+    expect((await f.request('/api/v1/svc/entries/' + created, 'seed', 'PATCH', { stage: 'tracked', visibility: 'public' })).status).toBe(403);
+    expect((await f.request('/api/v1/owner/triage/' + created, 'owner', 'PATCH', { stage: 'tracked', visibility: 'public' })).status).toBe(200);
   });
 
   it('resolves batch-local entry and source aliases', async () => {
