@@ -1,4 +1,4 @@
-import { api, empty, entryLink, h, join, persist, register, role, routes, slug, stored, stringJSON } from './core.js';
+import { api, empty, entryLink, h, join, persist, role, routes, slug, stored, stringJSON } from './core.js';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -211,5 +211,5 @@ class IntelApp extends HTMLElement {
   }
 }
 
-register('', () => '<h1>Technology radar</h1>');
+
 customElements.define('intel-app', IntelApp);
