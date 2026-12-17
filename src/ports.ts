@@ -28,7 +28,7 @@ export interface HumanCheck { verify(token: string, hostname: string): Promise<b
 export interface Scanner { scan(text: string): Promise<{ verdict: 'clear' | 'flagged'; score: number }> }
 export interface Embedder { embed(text: string): Promise<number[] | null> }
 export interface Notifier { notify(payload: Row): Promise<void> }
-export interface Exporter { deliver(payload: Row): Promise<void> }
+export interface Exporter { deliver(payload: Row, deliveryKey?: string): Promise<void> }
 export interface RateLimit { consume(key: string, window: number, limit: number): Promise<boolean> }
 export interface Transport { fetch(input: string, init?: RequestInit): Promise<Response> }
 export interface Schedule { enqueue(task: Promise<unknown>): void }

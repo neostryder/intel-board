@@ -3,7 +3,7 @@ import { discovery } from './discovery';
 import { mcp } from './mcp';
 import { serviceExport } from './export';
 import { context, gate } from './gate';
-import { signals } from './signals';
+import { scheduledExport, signals } from './signals';
 import type { RequestScope } from './gate';
 import { errorResponse, json, reject } from './http';
 import { ownerRoute } from './owner';
@@ -61,7 +61,9 @@ export async function route(scope: RequestScope): Promise<Response> {
 
 export default {
   fetch(request: Request, env: Env) { return gate(request, env, route); },
-  scheduled(_event: unknown, env: Env, schedule: ScheduledContext) {
-    ports.schedule.select(setting(env, 'SCHEDULE', 'worker'), schedule).enqueue(signals(context(env)));
+  scheduled(event: { cron?: string }, env: Env, schedule: ScheduledContext) {
+    const adapters = context(env);
+    const task = event.cron === setting(env, 'EXPORT_CRON', '2 * * * *') ? scheduledExport(adapters) : signals(adapters);
+    ports.schedule.select(setting(env, 'SCHEDULE', 'worker'), schedule).enqueue(task);
   },
 };

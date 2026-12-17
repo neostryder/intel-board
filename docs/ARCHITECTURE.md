@@ -12,9 +12,9 @@ Writes use table-specific field rules, bound parameters, foreign keys, and a D1 
 
 ## Signals and scheduling
 
-The cron computes heat per tier, deduplicates sightings by independent source or visible series, and decays their influence over 30 days. It scales heat by trial and adoption hit rates. The job updates recheck events, contradictions, lexical duplicate suggestions, and watch hits. An optional embedder indexes public entry names and summaries. FTS5 indexes the public projection, and tier-scoped lexical matching verifies a candidate before ranking it. A missing vector service leaves lexical search available.
+The signal cron processes bounded pages of entries, sources, series, and recent events. Each page advances a persisted cursor. SQL aggregates compute heat and hit rates per tier and deduplicate sightings by independent source or visible series. Record changes invalidate dependent scores in the same transaction. Reads show a missing score until a page rebuilds it. The job updates recheck events, contradictions, lexical duplicate suggestions, and watch hits. An optional embedder indexes public entry names and summaries in small batches. FTS5 indexes the public projection, and tier-scoped lexical matching verifies a candidate before ranking it. A missing vector service leaves lexical search available.
 
-Owner digests combine candidate arrivals, due rechecks, and change counts. Routing and supersession events use a retryable outbox and include an event ID for receiver deduplication. The app and private Atom feed display watch and state activity within their caller scopes.
+Owner digests combine candidate arrivals, due rechecks, and change counts. Routing, supersession, digests, and scheduled exports use a durable outbox lease and a stable delivery key. The app matches visible changes against the user's current watch rules without waiting for the next signal tick. The private Atom feed uses stored watch and state activity within its caller scope.
 
 ## Theme packs
 
@@ -24,4 +24,4 @@ A theme pack defines a palette with the token names in `tokens.css`, followed by
 
 ## Operating limits
 
-The Reader builds a scoped board view in memory. It fits a local team board and small catalog. Large catalogs need indexed scoped queries and incremental job processing. Open Graph cards are self-contained SVG, which keeps image generation inside Worker limits. Some preview clients accept PNG only. The service stores bounded run attachments as text and does not require object storage.
+The Reader builds a scoped board view in memory. It fits a local team board and small catalog. Full snapshots still require the full board projection. Open Graph cards are self-contained SVG, which keeps image generation inside Worker limits. Some preview clients accept PNG only. The service stores bounded run attachments as text and does not require object storage.

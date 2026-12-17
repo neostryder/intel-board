@@ -127,11 +127,7 @@ export async function publicRead(scope: RequestScope, reader: Reader, path: stri
       const account = principal.user && !url.searchParams.has('since') ? await reader.account() : null;
       const since = url.searchParams.get('since') ?? (url.searchParams.get('visit') === 'true' ? String(account?.last_visit ?? '') : '');
       let items = board.events.filter(row => String(row.occurred_at) > since);
-      if (principal.user && url.searchParams.get('watch') === 'true') {
-        const hits = await ports.storage.all(q('SELECT event_id FROM watch_hits WHERE user_id = ?', principal.user));
-        const ids = new Set(hits.map(row => row.event_id));
-        items = items.filter(row => ids.has(row.id));
-      }
+      if (principal.user && url.searchParams.get('watch') === 'true') items = await reader.watchedEvents(items);
       return page(items.sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)) || String(b.id).localeCompare(String(a.id))), url);
     }
     case 'stats': return { entries: board.entries.filter(row => row.stage === 'tracked' && row.kind !== 'release').length, sources: board.sources.length, arenas: board.arenas.length };

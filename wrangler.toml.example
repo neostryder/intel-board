@@ -30,4 +30,4 @@ HUMAN_TTL_HOURS = "12"
 DAILY_SUBMISSION_CAP = "5"
 
 [triggers]
-crons = ["0 8 * * *"]
+crons = ["*/5 * * * *", "2 * * * *"]

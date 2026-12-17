@@ -1,5 +1,6 @@
 import { q } from './ports';
 import type { Principal, Row, Storage, Tier } from './ports';
+import { rechecks, watchTriggers } from './signal-queries';
 
 const tiers: Tier[] = ['public', 'signed_in', 'owner'];
 export const visible = (value: unknown, tier: Tier) => tiers.some((level, index) => value === level && index <= tiers.indexOf(tier));
@@ -33,6 +34,10 @@ const boardTables = [
 
 export class Reader {
   constructor(private readonly storage: Storage, readonly principal: Principal) {}
+
+  static routedProposal(entry: Row, proposal: Row, run: unknown) {
+    return { proposal_id: proposal.id, entry: expose(entry, 'id slug name'), proposal: expose(proposal, 'id entry_id destination disposition effort risk what_would_change_the_call'), run_id: run ?? null };
+  }
 
   async board() {
     const tier = this.principal.tier;
@@ -138,7 +143,7 @@ export class Reader {
           return { ...expose(related, 'id slug name version'), relation: item.older === row.id ? 'newer' : 'older', decided_at: item.decided_at };
         }),
         contradictions: contradictionGroups.get(row.id) ?? [],
-        heat: signal?.['heat_' + tier] ?? 0,
+        heat: signal?.['heat_' + tier] ?? null,
         stale: Boolean(signal?.stale),
         ...(owner ? { ...expose(row, 'canonical_url'), private_fields: privateFields.get(row.id) ?? [] } : {}),
       };
@@ -169,6 +174,22 @@ export class Reader {
     return this.storage.all(q('SELECT run_id, entry_id FROM run_unresolved'));
   }
 
+  async digest(since: string, until: string) {
+    if (this.principal.tier !== 'owner') return null;
+    const [headlines, due, [changes]] = await Promise.all([
+      this.storage.all(q(`SELECT id, slug, name, summary, count(*) OVER () AS total FROM entries
+        WHERE stage = 'candidate' AND created_at >= ? ORDER BY id LIMIT 100`, since)),
+      this.storage.all(rechecks(until)),
+      this.storage.all(q(`SELECT count(*) AS total FROM events WHERE occurred_at >= ?
+        AND kind IN ('rank_changed','ring_changed','status_changed','superseded')`, since)),
+    ]);
+    if (!headlines.length && !due.length && !changes.total) return null;
+    return {
+      candidates: headlines.map(row => omit(row, 'total')), candidate_total: headlines[0]?.total ?? 0,
+      due: due.map(row => omit(row, 'total')), due_total: due[0]?.total ?? 0, changes: changes.total,
+    };
+  }
+
   async runProposals(run: string) {
     if (this.principal.tier !== 'owner') return [];
     const rows = await this.storage.all(q('SELECT p.*, pr.snapshot FROM proposals p JOIN proposal_runs pr ON p.id = pr.proposal_id WHERE pr.run_id = ? ORDER BY p.id', run));
@@ -192,6 +213,16 @@ export class Reader {
     return rows.filter(row => row.entry_id === undefined || ids.has(row.entry_id)).map(row => ({
       ...omit(row, 'user_id'), ...(row.entry_id === undefined ? {} : { entry: expose(ids.get(row.entry_id)!, 'id slug name') }),
     }));
+  }
+
+  async watchedEvents(events: Row[]) {
+    if (!this.principal.user) return [];
+    const watches = await this.storage.all(q("SELECT entry_id, triggers FROM watches WHERE user_id = ? AND json_valid(triggers)", this.principal.user));
+    const triggered = new Map(watches.map(row => [row.entry_id, JSON.parse(String(row.triggers)) as unknown]));
+    return events.filter(event => {
+      const rules = triggered.get(event.entry_id);
+      return Array.isArray(rules) && rules.includes(watchTriggers[String(event.kind)]);
+    });
   }
 
   async ownerEvents() {

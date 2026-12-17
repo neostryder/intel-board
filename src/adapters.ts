@@ -17,11 +17,12 @@ export const ports = {
   schedule: registry<Schedule, ScheduledContext>(),
 };
 
-async function post(context: Context, name: string, payload: Row, secretName = '') {
+async function post(context: Context, name: string, payload: Row, secretName = '', deliveryKey?: string) {
   const url = setting(context.env, name);
   if (!url || !['https:', 'http:'].includes(new URL(url).protocol)) throw new Error('Invalid adapter URL');
   const body = JSON.stringify(payload);
   const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (deliveryKey) headers.set('Idempotency-Key', deliveryKey);
   const secret = setting(context.env, secretName);
   if (secret) headers.set('X-Intel-Signature', await hmac(secret, body));
   const response = await context.transport.fetch(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(5000) });
@@ -70,9 +71,9 @@ ports.embedder.register('http', context => ({
   },
 }));
 ports.notifier.register('none', () => ({ notify: async () => {} }));
-ports.notifier.register('webhook', context => ({ async notify(payload) { await post(context, 'NOTIFY_WEBHOOK_URL', payload, 'NOTIFY_WEBHOOK_SECRET'); } }));
+ports.notifier.register('webhook', context => ({ async notify(payload) { await post(context, 'NOTIFY_WEBHOOK_URL', payload, 'NOTIFY_WEBHOOK_SECRET', typeof payload.id === 'string' ? payload.id : undefined); } }));
 ports.exporter.register('pull', () => ({ deliver: async () => {} }));
-ports.exporter.register('webhook', context => ({ async deliver(payload) { await post(context, 'EXPORT_WEBHOOK_URL', payload, 'EXPORT_WEBHOOK_SECRET'); } }));
+ports.exporter.register('webhook', context => ({ async deliver(payload, deliveryKey) { await post(context, 'EXPORT_WEBHOOK_URL', payload, 'EXPORT_WEBHOOK_SECRET', deliveryKey); } }));
 ports.schedule.register('worker', context => ({ enqueue: task => context.waitUntil(task) }));
 ports.rate.register('d1', ({ storage, clock }) => ({
   async consume(key, window, limit) {

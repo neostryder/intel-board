@@ -4,7 +4,7 @@ import type { Table } from './rules';
 import { q, sha256 } from './ports';
 import type { Query, Row, Value } from './ports';
 import { reject, requireItem } from './http';
-import { visible } from './read';
+import { Reader, visible } from './read';
 import type { Tier } from './ports';
 
 type Fields = Record<string, Value>;
@@ -199,7 +199,7 @@ export class Writer {
     const proposal = requireItem(await this.find('proposals', 'id', String(result.id)));
     const entry = requireItem(await this.find('entries', 'id', String(proposal.entry_id)));
     const delivery = this.id();
-    this.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal, run_id: input.run_id ?? null }) }));
+    this.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify(Reader.routedProposal(entry, proposal, input.run_id)) }));
     return { result, delivery };
   }
 

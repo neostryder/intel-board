@@ -6,6 +6,7 @@ import { base64url, d1Storage, fixedClock, hmac, q, systemClock } from '../src/p
 import type { D1 } from '../src/ports';
 import { fixture } from './fixture';
 import { migrations } from './sqlite';
+import { signals } from '../src/signals';
 
 describe('adapter contracts', () => {
   it('runs transactions against real local D1 with foreign keys', async () => {
@@ -24,10 +25,23 @@ describe('adapter contracts', () => {
         for (const statement of statements) await db.prepare(statement.trim()).run();
       }
       const storage = d1Storage(db as unknown as D1);
+      expect(await storage.all(q('SELECT exp(-1) AS decay'))).toEqual([{ decay: Math.exp(-1) }]);
       await storage.batch([q('INSERT INTO kv (key,value) VALUES (?,?)', 'check', 'sample')]);
       expect(await storage.all(q('SELECT value FROM kv WHERE key = ?', 'check'))).toEqual([{ value: 'sample' }]);
       await expect(storage.batch([q('INSERT INTO kv (key,value) VALUES (?,?)', 'rollback', 'sample'), q('INSERT INTO entry_tags (entry_id,tag) VALUES (?,?)', 'missing', 'test')])).rejects.toThrow();
       expect(await storage.all(q('SELECT * FROM kv WHERE key = ?', 'rollback'))).toEqual([]);
+      const entry = '00000000000000000000000001';
+      const source = '00000000000000000000000002';
+      const sighting = '00000000000000000000000003';
+      const date = '2026-12-01';
+      await storage.batch([
+        q("INSERT INTO entries (id, slug, name, kind, visibility, created_at, updated_at, recheck_after) VALUES (?, 'sample', 'Sample', 'tool', 'public', ?, ?, ?)", entry, date, date, date),
+        q("INSERT INTO sources (id, kind, title, visibility) VALUES (?, 'article', 'Sample', 'public')", source),
+        q("INSERT INTO sightings (id, source_id, entry_id, seen_at, visibility) VALUES (?, ?, ?, ?, 'public')", sighting, source, entry, date),
+      ]);
+      await signals(adapters({ DB: db as unknown as D1, LOCAL_DEV: 'true', CLOCK: 'fixed', FIXED_TIME: '2026-12-17T12:00:00Z' }));
+      expect(Number((await storage.all(q('SELECT heat_public FROM entry_signals WHERE entry_id = ?', entry)))[0].heat_public)).toBeGreaterThan(0);
+      expect(await storage.all(q("SELECT id FROM events WHERE kind = 'recheck_due'"))).toHaveLength(1);
     } finally { await instance.dispose(); }
   });
 

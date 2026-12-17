@@ -20,6 +20,8 @@
 - [service] Sweep writes use bounded atomic chunks, keep repeat fingerprints intact, and support numbered report attachments.
 - [owner] Run closure and the ledger use recorded proposal attribution and reject late intake.
 - [owner] Criteria and proposals support revisions. Historical rankings retain their criteria and ties.
+- [owner] Signal computation resumes from persisted cursors, and scheduled deliveries use durable claims and stable keys.
+- [signed_in] The activity ribbon matches watch triggers as soon as a visible event is written.
 
 ### Security
 
@@ -28,3 +30,4 @@
 - [service] Access assertions use separate application audiences, and service writes require replay keys.
 - [owner] Source visibility, approved intake, and sign-out enforce their authorization boundaries.
 - [public] Rank events are visible only while their assessment and its evidence are visible.
+- [public] Stored heat and source rates are invalidated when their visible inputs change.
