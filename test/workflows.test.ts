@@ -261,4 +261,67 @@ describe('board workflows', () => {
     expect((await f.get('/api/v1/me/feed.atom?token=invalid', 'member')).status).toBe(401);
     expect(await (await f.request('/api/v1/search?q=CANARY_OWNER_INTEL', 'guest')).text()).not.toContain('CANARY_OWNER_INTEL');
   });
+
+  it('publishes only visible ranking changes and keeps identical republishes silent', async () => {
+    const f = fixture();
+    const scores = [
+      { entry_id: id(1), criterion_id: id(1111), score: 8, rank: 2 },
+      { entry_id: id(9), criterion_id: id(1111), score: 9, rank: 1 },
+    ];
+    const publish = async (assessment: string, status = 'published') => f.request('/api/v1/owner/assessments/' + assessment, 'owner', 'PATCH', { status, visibility: 'public' });
+    const ranks = async () => ((await f.get('/api/v1/changes?since=2026-12-17')).items as Record<string, unknown>[]).filter(row => row.kind === 'rank_changed');
+    const start = (await ranks()).length;
+    const hidden = await f.request('/api/v1/svc/assessments', 'seed', 'POST', { arena_id: id(111), visibility: 'public', scores, evidence_sources: [id(105)], summary: 'CANARY_OWNER_RANK' });
+    const confidential = await hidden.json() as { id: string };
+    expect((await publish(confidential.id)).status).toBe(200);
+    expect(await ranks()).toHaveLength(start);
+    expect(await (await f.request('/api/v1/arenas/local-language')).text()).not.toContain(confidential.id);
+    const visible = await f.request('/api/v1/svc/assessments', 'seed', 'POST', { arena_id: id(111), visibility: 'public', scores, summary: 'Sample public rank' });
+    const current = await visible.json() as { id: string };
+    expect((await publish(current.id)).status).toBe(200);
+    const changes = await ranks();
+    expect(changes.length).toBeGreaterThan(start);
+    expect((await publish(current.id)).status).toBe(200);
+    expect(await ranks()).toEqual(changes);
+    expect((await publish(current.id, 'draft')).status).toBe(200);
+    expect(await ranks()).toHaveLength(start);
+  });
+
+  it('preserves tied ranks and historical criterion names and weights', async () => {
+    const f = fixture();
+    const criterion = id(1111);
+    const created = await f.request('/api/v1/svc/assessments', 'seed', 'POST', {
+      arena_id: id(111), visibility: 'public', scores: [id(1), id(9)].map(entry_id => ({ entry_id, criterion_id: criterion, score: 9, rank: 1 })),
+    });
+    expect(created.status).toBe(200);
+    const assessment = await created.json() as { id: string };
+    expect((await f.request('/api/v1/owner/assessments/' + assessment.id, 'owner', 'PATCH', { status: 'published' })).status).toBe(200);
+    const before = await f.get('/api/v1/arenas/local-language');
+    expect(before.latest).toMatchObject({ scores: [{ rank: 1 }, { rank: 1 }] });
+    expect((await f.request('/api/v1/svc/criteria/' + criterion, 'seed', 'PATCH', { name: 'Renamed criterion', weight: 100 })).status).toBe(200);
+    const after = await f.get('/api/v1/arenas/local-language');
+    expect(after.latest).toEqual(before.latest);
+    expect(after.criteria).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Renamed criterion', weight: 100 })]));
+  });
+
+  it('revises criteria and proposals with stable IDs while rejecting divergent ranks', async () => {
+    const f = fixture();
+    const criterion = { arena_id: id(111), name: 'Sample criterion', weight: 1 };
+    const criteria = '/api/v1/svc/criteria';
+    const first = await f.request(criteria, 'seed', 'POST', criterion);
+    expect(first.status).toBe(200);
+    const saved = await first.json() as { id: string };
+    expect(await (await f.request(criteria, 'seed', 'POST', { ...criterion, weight: 2 })).json()).toMatchObject({ id: saved.id, action: 'updated' });
+    const score = { entry_id: id(1), criterion_id: id(1111), score: 8, rank: 2 };
+    const assessment = '/api/v1/svc/assessments';
+    const bad = await f.request(assessment, 'seed', 'POST', { arena_id: id(111), scores: [score, { ...score, criterion_id: saved.id, rank: 1 }] });
+    expect(bad.status).toBe(422);
+    const route = '/api/v1/owner/route';
+    const proposal = { entry_id: id(1), destination: 'Sample revision', disposition: 'other' };
+    const original = await f.request(route, 'owner', 'POST', proposal);
+    expect(original.status).toBe(200);
+    const proposed = await original.json() as { id: string };
+    expect(await (await f.request(route + '/' + proposed.id, 'owner', 'PATCH', { disposition: 'upgrade' })).json()).toMatchObject({ id: proposed.id, action: 'updated' });
+    expect(await f.get('/api/v1/owner/proposals/' + proposed.id, 'owner')).toMatchObject({ ...proposal, disposition: 'upgrade' });
+  });
 });

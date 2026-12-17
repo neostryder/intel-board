@@ -19,6 +19,7 @@
 - [service] Scoped intake clients can append dispositions and route picks to a destination.
 - [service] Sweep writes use bounded atomic chunks, keep repeat fingerprints intact, and support numbered report attachments.
 - [owner] Run closure and the ledger use recorded proposal attribution and reject late intake.
+- [owner] Criteria and proposals support revisions. Historical rankings retain their criteria and ties.
 
 ### Security
 
@@ -26,3 +27,4 @@
 - [owner] Foreign keys, schema validation, write limits, and atomic service transactions guard intake and workflow records.
 - [service] Access assertions use separate application audiences, and service writes require replay keys.
 - [owner] Source visibility, approved intake, and sign-out enforce their authorization boundaries.
+- [public] Rank events are visible only while their assessment and its evidence are visible.

@@ -70,7 +70,15 @@ export class Writer {
       if (match && existing && existing.id !== match.id) reject(409, 'Record keys refer to different items');
       existing ??= match;
     }
+    if (!id && table === 'arena_criteria' && clean.arena_id && clean.name) {
+      [existing] = await this.storage.all(q('SELECT * FROM arena_criteria WHERE arena_id = ? AND name = ? AND active = 1', clean.arena_id, clean.name));
+    }
+    if (!id && table === 'proposals' && clean.entry_id && clean.destination) {
+      [existing] = await this.storage.all(q('SELECT * FROM proposals WHERE entry_id = ? AND destination = ?', clean.entry_id, clean.destination));
+    }
     if (id && !existing) reject(404, 'Record not found');
+    if (table === 'arena_criteria' && existing && (existing.active !== 1 || (clean.arena_id && clean.arena_id !== existing.arena_id))) reject(409, 'An active criterion belongs to its original arena');
+    if (table === 'proposals' && existing && ['entry_id', 'destination'].some(key => Object.hasOwn(clean, key) && clean[key] !== existing[key])) reject(409, 'A proposal belongs to its original entry and destination');
     const ingest = this.scope.principal.role === 'ingest';
     const harvest = ingest && (fingerprint || (!id && ['sweep', 'dream', 'exchange', 'submission'].includes(String(ledger?.kind))));
     if (table === 'entries' && existing && (seen || (harvest && existing.stage !== 'candidate' && existing.stage !== 'archived'))) {
@@ -167,7 +175,7 @@ export class Writer {
         await this.touchRun(run, 'entry', merged.technique_id as Value, locator);
         await this.touchRun(run, 'entry', merged.model_id as Value, locator);
       }
-      if (table === 'proposals') this.add(insert('proposal_runs', { proposal_id: recordId, run_id: run }, 'ON CONFLICT DO NOTHING'));
+      if (table === 'proposals') this.add(upsert('proposal_runs', { proposal_id: recordId, run_id: run, snapshot: JSON.stringify(merged) }, ['proposal_id', 'run_id']));
     }
     this.event('write_' + table, {}, { id: recordId || null, run_id: run });
     return { id: recordId, action: existing ? 'updated' : 'created' };
@@ -186,11 +194,12 @@ export class Writer {
     this.add(upsert(kind === 'entry' ? 'run_entries' : 'run_sources', { run_id: run, [key]: id, ...(locator == null ? {} : { locator }) }, ['run_id', key]));
   }
 
-  async route(input: Row) {
-    const result = await this.save('proposals', input);
-    const entry = requireItem(await this.find('entries', 'id', String(input.entry_id)));
+  async route(input: Row, id?: string) {
+    const result = await this.save('proposals', input, id);
+    const proposal = requireItem(await this.find('proposals', 'id', String(result.id)));
+    const entry = requireItem(await this.find('entries', 'id', String(proposal.entry_id)));
     const delivery = this.id();
-    this.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal: input }) }));
+    this.add(insert('notifier_queue', { id: delivery, kind: 'proposal_routed', payload: JSON.stringify({ proposal_id: result.id, entry: { id: entry.id, slug: entry.slug, name: entry.name }, proposal, run_id: input.run_id ?? null }) }));
     return { result, delivery };
   }
 
@@ -204,17 +213,27 @@ export class Writer {
 
   async assessment(input: Row) {
     const { scores, evidence_entries, evidence_sources, ...fields } = input;
+    if (fields.status !== undefined && fields.status !== 'draft') reject(422, 'Service assessments must start as drafts');
     const response = await this.save('assessments', { ...fields, status: 'draft' });
-    for (const score of array(scores, 80)) {
-      const item = record(score);
-      const criterion = requireItem(await this.find('arena_criteria', 'id', String(item.criterion_id)));
-      if (criterion.arena_id !== fields.arena_id) reject(422, 'Score criterion belongs to another arena');
-      const membership = await this.storage.all(q('SELECT entry_id FROM arena_members WHERE arena_id = ? AND entry_id = ?', String(fields.arena_id), String(item.entry_id)));
-      if (!membership.length) reject(422, 'Score entry is not an arena member');
-      await this.save('assessment_scores', { ...item, assessment_id: response.id });
+    const ranks = new Map<Value, Value>();
+    const scoreRows = array(scores, 80).map(score => {
+      const item = validate('assessment_scores', { ...record(score), assessment_id: response.id }, false);
+      if (Number(item.rank) < 1 || Number(item.score) < 0 || Number(item.score) > 10) reject(422, 'Invalid score or rank');
+      if (ranks.has(item.entry_id) && ranks.get(item.entry_id) !== item.rank) reject(422, 'Each entry must have a single rank per assessment');
+      ranks.set(item.entry_id, item.rank);
+      return item;
+    });
+    const entries = array(evidence_entries).map(id => value('id', id));
+    const sources = array(evidence_sources).map(id => value('id', id));
+    if (scoreRows.length) this.add(q(`INSERT INTO assessment_scores (assessment_id, entry_id, criterion_id, score, rank, rationale)
+      SELECT ?, value ->> 'entry_id', value ->> 'criterion_id', value ->> 'score', value ->> 'rank', value ->> 'rationale' FROM json_each(?)`, String(response.id), JSON.stringify(scoreRows)));
+    if (entries.length) this.add(q('INSERT INTO assessment_entry_evidence (assessment_id, entry_id) SELECT ?, value FROM json_each(?)', String(response.id), JSON.stringify(entries)));
+    if (sources.length) this.add(q('INSERT INTO assessment_source_evidence (assessment_id, source_id) SELECT ?, value FROM json_each(?)', String(response.id), JSON.stringify(sources)));
+    if (fields.run_id) {
+      const run = value('id', fields.run_id);
+      this.add(q('INSERT INTO run_entries (run_id, entry_id) SELECT ?, value FROM json_each(?) WHERE true ON CONFLICT DO NOTHING', run, JSON.stringify([...new Set([...entries, ...ranks.keys()])])));
+      this.add(q('INSERT INTO run_sources (run_id, source_id) SELECT ?, value FROM json_each(?) WHERE true ON CONFLICT DO NOTHING', run, JSON.stringify(sources)));
     }
-    for (const id of array(evidence_entries)) await this.save('assessment_entry_evidence', { assessment_id: response.id, entry_id: id });
-    for (const id of array(evidence_sources)) await this.save('assessment_source_evidence', { assessment_id: response.id, source_id: id });
     return response;
   }
 

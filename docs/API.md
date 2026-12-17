@@ -24,7 +24,7 @@ Entry filters include `kind`, `ring`, `status`, `hosting`, `license`, `maturity`
 
 The signed-in `/me` resource reads and patches preferences and the last visit. `/me/states/{entry}`, `/me/notes/{entry}`, and `/me/watches/{entry}` accept PUT and DELETE. Their collections use GET. `/me/presets` accepts GET and POST, and `/me/presets/{id}` accepts DELETE. `/me/submissions` creates and reads personal submissions. `/me/submission-cap` reports how many submissions the user has used today. `POST /me/feed-token` returns a new token once and revokes the previous one. `/me/feed.atom?token=...` uses the token as a bearer credential. Feed clients should keep that URL private.
 
-The owner namespace edits entries, facts, arenas, sources, sightings, and private fields. It provides run detail, candidate triage, a watch list, bulk decisions, proposals, needs, fit, and technique records. Owners approve or decline `/owner/submissions/{id}` and publish or retract `/owner/assessments/{id}`. `/owner/supersede/{id}` records the newer entry. `/owner/merge/{id}` archives a duplicate and transfers compatible evidence. It keeps both IDs and the supersession trail.
+The owner namespace edits entries, facts, arenas, sources, sightings, and private fields. It provides run detail, candidate triage, a watch list, bulk decisions, proposals, needs, fit, and technique records. Owners approve or decline `/owner/submissions/{id}` and publish or retract `/owner/assessments/{id}`. `POST /owner/route` routes a proposal, and `PATCH /owner/route/{id}` revises a proposal in place. `/owner/supersede/{id}` records the newer entry. `/owner/merge/{id}` archives a duplicate and transfers compatible evidence. It keeps both IDs and the supersession trail.
 
 ## Service paths
 
@@ -36,7 +36,7 @@ The `ingest` role can write records under `/svc`. The `reader` role can read sco
 | `POST /svc/batch` | Atomically upsert up to three records per request. The body can carry a shared `run_id`. Submit each sweep chunk with its own stable idempotency key. |
 | `POST /svc/entries`, `/svc/facts`, `/svc/links` | Upsert entries and write facts or links. |
 | `POST /svc/sources`, `/svc/source-series`, `/svc/source-links`, `/svc/sightings` | Maintain source records and attach evidence. |
-| `POST /svc/arenas`, `/svc/criteria`, `/svc/members`, `/svc/assessments` | Upsert arenas, define criteria and members, or append a draft evaluation. |
+| `POST /svc/arenas`, `/svc/criteria`, `/svc/members`, `/svc/assessments` | Upsert arenas and criteria, define members, or append a draft evaluation. Criteria upsert by arena and name. `PATCH /svc/criteria/{id}` can rename a criterion. Scores for one entry share one rank, and two entries can tie. |
 | `POST /svc/reports`, `/svc/host-profiles`, `/svc/fit`, `/svc/tricks`, `/svc/measurements`, `/svc/unlocks` | Save owner research records and attachments. |
 | `POST /svc/report-chunks/{id}` | Upload one numbered part to a chunked report. Each part is immutable and limited to 64,000 UTF-8 bytes. |
 | `PATCH /svc/rechecks/{id}` | Set or clear a recheck date, with an optional `recheck_kind` of `deadline`, `price`, or `release`. |

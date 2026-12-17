@@ -40,7 +40,9 @@ export class Reader {
     const results = await Promise.all(boardTables.map(table => this.storage.all(q('SELECT * FROM ' + table))));
     const raw = Object.fromEntries(boardTables.map((table, index) => [table, results[index]])) as Record<typeof boardTables[number], Row[]>;
     const rows = (items: Row[]) => items.filter(item => visible(item.visibility, tier));
-    const core = rows(raw.entries).filter(row => owner || row.stage === 'tracked');
+    const visibleCore = rows(raw.entries).filter(row => owner || row.stage === 'tracked');
+    const parents = byId(visibleCore.filter(row => row.kind !== 'release'));
+    const core = visibleCore.filter(row => owner || row.kind !== 'release' || parents.has(row.parent_id));
     const entries = byId(core);
     const series = byId(rows(raw.source_series));
     const privateSeries = new Set(raw.source_series.filter(row => ['newsletter', 'mailbox'].includes(String(row.shape))).map(row => row.id));
@@ -81,6 +83,7 @@ export class Reader {
     const evidenceSources = by(raw.assessment_source_evidence, 'assessment_id');
     const assessments = by(rows(raw.assessments).filter(row => (owner || row.status === 'published') && arenaIds.has(row.arena_id)), 'arena_id');
     const standings = new Map<unknown, Row[]>();
+    const published = new Set<unknown>();
     const arenas: Row[] = arenaRows.map(arena => {
       const arenaCriteria = criteria.get(arena.id) ?? [];
       const criterionIds = byId(arenaCriteria);
@@ -89,10 +92,12 @@ export class Reader {
           const entryEvidence = evidenceEntries.get(assessment.id) ?? [];
           const sourceEvidence = evidenceSources.get(assessment.id) ?? [];
           if (!owner && (entryEvidence.some(item => !entries.has(item.entry_id)) || sourceEvidence.some(item => !sourceIds.has(item.source_id)))) return [];
+          if (assessment.status === 'published') published.add(assessment.id);
           const scoreRows = (scores.get(assessment.id) ?? []).filter(score => entries.has(score.entry_id) && criterionIds.has(score.criterion_id));
-          const order = [...new Map(scoreRows.map(score => [score.entry_id, Number(score.rank)])).entries()].sort((a, b) => a[1] - b[1]);
-          const ranks = new Map(order.map(([id], index) => [id, index + 1]));
-          const ranked = scoreRows.map(score => ({ ...score, entry_id: score.entry_id, rank: ranks.get(score.entry_id), entry_slug: entries.get(score.entry_id)?.slug, entry_name: entries.get(score.entry_id)?.name, criterion: criterionIds.get(score.criterion_id)?.name }));
+          const minimumRanks = new Map<unknown, number>();
+          for (const score of scoreRows) minimumRanks.set(score.entry_id, Math.min(minimumRanks.get(score.entry_id) ?? Infinity, Number(score.rank)));
+          const order = [...minimumRanks.values()].sort((a, b) => a - b);
+          const ranked = scoreRows.map(score => ({ ...score, entry_id: score.entry_id, rank: order.indexOf(minimumRanks.get(score.entry_id)!) + 1, entry_slug: entries.get(score.entry_id)?.slug, entry_name: entries.get(score.entry_id)?.name, criterion: score.criterion_name ?? criterionIds.get(score.criterion_id)?.name }));
           return [{ ...assessment, status: assessment.status, scores: ranked, evidence_entries: entryEvidence.map(row => row.entry_id), evidence_sources: sourceEvidence.map(row => row.source_id) }];
         });
       const latest = history.find(item => item.status === 'published') ?? null;
@@ -104,13 +109,14 @@ export class Reader {
         group.push({ arena: arena.name, slug: arena.slug, rank: ranked[0].rank, of: latestScores.size, prior_rank: oldRank, scores: ranked });
         standings.set(id, group);
       }
-      return { ...arena, criteria: arenaCriteria, members: (members.get(arena.id) ?? []).map(row => row.entry_id), latest, history };
+      return { ...omit(arena, 'ranking_revision'), criteria: arenaCriteria.filter(row => row.active === 1).map(row => omit(row, 'active')), members: (members.get(arena.id) ?? []).map(row => row.entry_id), latest, history };
     });
     const supersessions = raw.supersessions.filter(row => entries.has(row.older) && entries.has(row.newer));
     const events = rows(raw.events).filter(row =>
       (row.entry_id == null || entries.has(row.entry_id)) && (row.source_id == null || sourceIds.has(row.source_id)) &&
-      (row.arena_id == null || arenaIds.has(row.arena_id)) && (row.user_id == null || row.user_id === this.principal.user),
-    ).map(row => owner ? omit(row, 'user_id') : expose(row, 'id kind entry_id source_id arena_id occurred_at visibility'));
+      (row.arena_id == null || arenaIds.has(row.arena_id)) && (row.user_id == null || row.user_id === this.principal.user) &&
+      (row.kind !== 'rank_changed' || published.has(row.assessment_id)),
+    ).map(row => owner ? omit(row, 'user_id') : expose(row, 'id kind entry_id source_id arena_id assessment_id occurred_at visibility'));
     const eventsByEntry = by(events, 'entry_id');
     const sightingsByEntry = by(sightings, 'entry_id');
     const signals = new Map(raw.entry_signals.map(row => [row.entry_id, row]));
@@ -165,7 +171,8 @@ export class Reader {
 
   async runProposals(run: string) {
     if (this.principal.tier !== 'owner') return [];
-    return this.storage.all(q('SELECT p.* FROM proposals p JOIN proposal_runs pr ON p.id = pr.proposal_id WHERE pr.run_id = ? ORDER BY p.id', run));
+    const rows = await this.storage.all(q('SELECT p.*, pr.snapshot FROM proposals p JOIN proposal_runs pr ON p.id = pr.proposal_id WHERE pr.run_id = ? ORDER BY p.id', run));
+    return rows.map(row => row.snapshot ? JSON.parse(String(row.snapshot)) as Row : omit(row, 'snapshot'));
   }
 
   async runsByNumber(number: number) {

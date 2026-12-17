@@ -10,7 +10,7 @@ D1 stores the board in SQLite. Text record IDs use ULIDs, timestamps use UTC ISO
 | `entry_facts`, `entry_fields_private` | Visibility-scoped verified, vendor-claimed, and unverified facts, plus owner-only fields in a separate table. |
 | `sources`, `source_series`, `source_links`, `sightings` | Sources, publisher series, unreached links, and entry sightings with locators and paraphrases. |
 | `arenas`, `arena_criteria`, `arena_members` | Assessment scopes, weighted criteria, and member entries. |
-| `assessments`, `assessment_scores`, evidence joins | Append-only evaluation runs with 0 to 10 scores and publication state. |
+| `assessments`, `assessment_scores`, evidence joins | Append-only evaluation runs with 0 to 10 scores, criterion snapshots, and publication state. Ranking activity links to the published assessment and is filtered with its evidence. |
 | `supersessions`, `contradictions` | Replacement edges and pairs of claims with different evidence or values. |
 
 Entry kinds include releases, price changes, services, repositories, papers, and hardware. A release requires a parent entry. Candidates are limited to the owner tier, and archived entries remain available to owners. Email, conversation, newsletter, and mailbox sources use owner visibility. A separate public stub can carry an explicitly generalized description. Private source references also restrict connected facts and sightings.

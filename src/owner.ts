@@ -4,6 +4,7 @@ import { q, setting } from './ports';
 import type { Row } from './ports';
 import { Reader, workflowTables } from './read';
 import type { WorkflowTable } from './read';
+import { guardRanking, rankChanges } from './ranking';
 import { array, record, value } from './rules';
 import type { Table } from './rules';
 import { latestDispositions } from './service';
@@ -75,11 +76,13 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     const item = requireItem(await writer.find('assessments', 'id', key));
     const state = value('assessment_status', input.status);
     if (!state) reject(422, 'A publication status is required');
-    result = await writer.save('assessments', { status: state, visibility: input.visibility ?? item.visibility }, key);
-    if (state === 'published') {
-      const scores = await writer.storage.all(q('SELECT DISTINCT entry_id FROM assessment_scores WHERE assessment_id = ?', key));
-      for (const score of scores) writer.event('rank_changed', { entry_id: String(score.entry_id), arena_id: String(item.arena_id), visibility: value('visibility', input.visibility ?? item.visibility) });
+    const tier = value('visibility', input.visibility ?? item.visibility);
+    const arena = String(item.arena_id);
+    if (state !== item.status || tier !== item.visibility) {
+      if (state === 'published') await rankChanges(writer, key, arena, tier);
+      else guardRanking(writer, arena, Number(requireItem(await writer.find('arenas', 'id', arena)).ranking_revision));
     }
+    result = await writer.save('assessments', { status: state, visibility: tier }, key);
   } else if (resource === 'private-fields' && key) {
     const permitted = setting(ports.env, 'PRIVATE_FIELDS', 'host-fit,docket-link,leverage-note').split(',');
     const field = value('slug', input.field);
@@ -95,8 +98,8 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     if (!['tracked', 'archived'].includes(String(input.stage))) reject(422, 'Invalid triage stage');
     result = await writer.save('entries', { stage: input.stage, visibility: input.stage === 'tracked' ? input.visibility ?? 'owner' : 'owner' }, key);
     if (input.stage === 'archived') writer.disposition({ entry_id: key, disposition: 'declined', reason: input.reason ?? null });
-  } else if (resource === 'route') {
-    ({ result, delivery } = await writer.route(input));
+  } else if (resource === 'route' && (key ? request.method === 'PATCH' : request.method === 'POST')) {
+    ({ result, delivery } = await writer.route(input, key));
   } else if (['supersede', 'merge'].includes(resource) && key) {
     const entry = requireItem(await writer.find('entries', 'id', key));
     const newer = requireItem(await writer.find('entries', 'id', String(input.newer)));
