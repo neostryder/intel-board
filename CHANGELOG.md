@@ -26,6 +26,7 @@
 - [owner] Composite workflow collections have stable cursors and detail keys.
 - [owner] Record guards validate fit, needs, releases, watch rules, and supersession relationships.
 - [service] Submission assessment records one result and supports explicit private drafts. Exact URL deduplication searches the full ledger and the catalog.
+- [service] The Git exporter validates the entire snapshot before writing and encodes reserved Windows basenames.
 
 ### Security
 
@@ -35,3 +36,4 @@
 - [owner] Source visibility, approved intake, and sign-out enforce their authorization boundaries.
 - [public] Rank events are visible only while their assessment and its evidence are visible.
 - [public] Stored heat and source rates are invalidated when their visible inputs change.
+- [owner] The local runner passes the original development secrets file directly to Wrangler and removes its temporary configuration.

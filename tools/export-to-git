@@ -1,7 +1,42 @@
 #!/usr/bin/env node
-import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import schema from '../schema/intel-export.schema.json' with { type: 'json' };
 import { client, config, select } from './runtime.mjs';
+
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const reserved = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+const fileName = slug => (reserved.test(slug) ? '~' : '') + slug + '.json';
+const validate = addFormats(new Ajv2020({ strict: true })).compile(schema);
+const stat = path => lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+const save = (path, value) => writeFile(path, JSON.stringify(value, null, 2) + '\n');
+
+function validatePublicRelations(data) {
+  const entries = new Set(data.entries.map(row => row.id));
+  const sources = new Set(data.sources.map(row => row.id));
+  const arenas = new Set(data.arenas.map(row => row.id));
+  const arenaSlugs = new Set(data.arenas.map(row => row.slug));
+  const assessments = new Set(data.arenas.flatMap(row => row.history.map(item => item.id)));
+  const facts = new Set(data.entries.flatMap(row => row.facts.map(item => item.id)));
+  const has = (set, id) => id == null || set.has(id);
+  const assessment = row => arenas.has(row.arena_id) && row.evidence_entries.every(id => entries.has(id)) &&
+    row.evidence_sources.every(id => sources.has(id)) && row.scores.every(score => entries.has(score.entry_id));
+  const event = row => has(entries, row.entry_id) && has(sources, row.source_id) && has(arenas, row.arena_id) && has(assessments, row.assessment_id);
+  const sighting = row => entries.has(row.entry_id) && sources.has(row.source_id);
+  const contradiction = row => entries.has(row.entry_id) && facts.has(row.fact_a) && facts.has(row.fact_b);
+  return data.entries.every(row => has(entries, row.parent_id) && has(entries, row.superseded_by) &&
+    row.facts.every(item => item.entry_id === row.id && has(sources, item.source_id)) && row.links.every(item => item.entry_id === row.id) &&
+    (row.sightings ?? []).every(item => item.entry_id === row.id && sighting(item)) && (row.events ?? []).every(event) &&
+    (row.releases ?? []).every(item => entries.has(item.id)) && (row.related ?? []).every(item => entries.has(item.id)) &&
+    (row.contradictions ?? []).every(contradiction) && (row.standings ?? []).every(item => arenaSlugs.has(item.slug) && item.scores.every(score => assessments.has(score.assessment_id) && score.entry_id === row.id))) &&
+    data.sources.every(row => row.sightings.every(item => item.source_id === row.id && sighting(item))) &&
+    data.sightings.every(sighting) && data.events.every(event) && data.contradictions.every(contradiction) &&
+    data.supersessions.every(row => entries.has(row.older) && entries.has(row.newer)) &&
+    data.arenas.every(row => row.members.every(id => entries.has(id)) && row.history.every(assessment) &&
+      (!row.latest || (assessments.has(row.latest.id) && assessment(row.latest))));
+}
 
 try {
   const settings = await config(['origin', 'target', 'tier', 'git-name', 'git-email', 'client-id', 'credential', 'transport', 'process', 'dev-service', 'notifier'], { tier: 'public' });
@@ -9,36 +44,39 @@ try {
   if (!settings['git-name'] || !settings['git-email']) throw new Error('Commit identity is required');
   const fetch = await client(settings);
   const data = await fetch('export?tier=' + settings.tier);
-  if (data.tier !== settings.tier || data.version !== 1 || !Array.isArray(data.entries) || (settings.tier === 'public' && data.workflow)) throw new Error('Unexpected export');
-  const root = resolve(settings.target);
+  if (!validate(data) || data.tier !== settings.tier || (data.tier === 'public' && !validatePublicRelations(data))) throw new Error('Unexpected export');
+  const index = data.entries.map(({ id, slug, name }) => ({ id, slug, name, file: 'entries/' + fileName(slug) }));
+  const pathsBySlug = new Map(index.map(item => [item.slug, item.file]));
+  if (pathsBySlug.size !== index.length) throw new Error('Duplicate entry slug');
+  const root = await realpath(resolve(settings.target));
   const git = args => select('process', settings.process)('git', args, root);
-  if (await git(['status', '--porcelain'])) throw new Error('The export repository must have a clean working tree');
-  const readJSON = async (name, fallback) => readFile(join(root, name), 'utf8').then(JSON.parse).catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-    return fallback;
-  });
+  if (await git(['rev-parse', '--show-prefix']) || await git(['status', '--porcelain'])) throw new Error('The export must target a clean repository root');
+  const file = async path => {
+    const existing = await stat(path);
+    if (existing && !existing.isFile()) throw new Error('An export path is not a regular file');
+    return Boolean(existing);
+  };
+  const readJSON = async (name, fallback) => {
+    const path = join(root, name);
+    return await file(path) ? JSON.parse(await readFile(path, 'utf8')) : fallback;
+  };
   const earlier = await readJSON('export.json', null);
   if (earlier && earlier.tier !== data.tier) throw new Error('Each export tier requires a separate repository');
   const previous = await readJSON('index.json', []);
-  const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  if (!Array.isArray(previous) || previous.some(row => typeof row?.slug !== 'string' || row.slug.length > 240 || !slugPattern.test(row.slug) || (row.file !== undefined && row.file !== 'entries/' + fileName(row.slug)))) throw new Error('Invalid previous index');
   const folder = join(root, 'entries');
-  await mkdir(folder, { recursive: true });
-  if (!(await lstat(folder)).isDirectory()) throw new Error('The entries path must be a directory');
-  const save = async (path, value) => {
-    const stat = await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    if (stat && !stat.isFile()) throw new Error('An export path is not a regular file');
-    await writeFile(path, JSON.stringify(value, null, 2) + '\n');
-  };
-  const index = data.entries.map(({ id, slug, name }) => {
-    if (!slugPattern.test(slug)) throw new Error('Invalid entry slug');
-    return { id, slug, name };
-  });
-  for (const entry of data.entries) await save(join(folder, entry.slug + '.json'), entry);
+  const directory = await stat(folder);
+  if (directory && !directory.isDirectory()) throw new Error('The entries path must be a directory');
+  const removals = new Set();
   for (const row of previous) {
-    if (slugPattern.test(row.slug) && !index.some(item => item.slug === row.slug)) {
-      await unlink(join(folder, row.slug + '.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    }
+    if (!pathsBySlug.has(row.slug)) removals.add(join(folder, fileName(row.slug)));
+    if (row.file === undefined && reserved.test(row.slug) && process.platform !== 'win32') removals.add(join(folder, row.slug + '.json'));
   }
+  for (const row of index) await file(join(root, row.file));
+  for (const path of removals) if (!await file(path)) removals.delete(path);
+  if (!directory && index.length) await mkdir(folder);
+  for (const entry of data.entries) await save(join(root, pathsBySlug.get(entry.slug)), entry);
+  for (const path of removals) await unlink(path);
   await save(join(root, 'index.json'), index);
   await save(join(root, 'export.json'), data);
   const paths = ['index.json', 'export.json'];

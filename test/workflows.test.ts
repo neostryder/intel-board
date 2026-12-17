@@ -29,6 +29,23 @@ describe('board workflows', () => {
     }
   });
 
+  it('rejects a public export with a restricted row or owner-only nested field', async () => {
+    const f = fixture();
+    const validate = addFormats(new Ajv2020({ strict: true })).compile(schema);
+    const data = await f.get('/api/v1/svc/export?tier=public', 'backup');
+    expect(validate(data)).toBe(true);
+    for (const mutate of [
+      (copy: typeof data) => { (copy.entries as Record<string, unknown>[])[0].visibility = 'owner'; },
+      (copy: typeof data) => { ((copy.entries as { facts: Record<string, unknown>[] }[]).find(row => row.facts.length)!).facts[0].visibility = 'signed_in'; },
+      (copy: typeof data) => { (copy.sources as Record<string, unknown>[])[0].public_stub = 'CANARY_OWNER_RAW_EXPORT'; },
+      (copy: typeof data) => { (copy.events as Record<string, unknown>[])[0].detail = 'CANARY_OWNER_EVENT_EXPORT'; },
+    ]) {
+      const copy = structuredClone(data);
+      mutate(copy);
+      expect(validate(copy)).toBe(false);
+    }
+  });
+
   it('normalizes, flags, caps, and routes submissions through approval', async () => {
     const f = fixture();
     f.env.DAILY_SUBMISSION_CAP = '2';

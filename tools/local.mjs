@@ -1,9 +1,8 @@
-import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { perUserConfig } from './runtime.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -28,11 +27,17 @@ async function fonts() {
 
 function wrangler(config, state, args) {
   return new Promise((resolve, reject) => {
+    const interrupt = new AbortController();
+    const abort = () => interrupt.abort();
+    const cleanup = () => { process.off('SIGINT', abort); process.off('SIGTERM', abort); };
     const child = spawn(process.execPath, [join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), ...args, '--config', config, '--persist-to', state], {
-      cwd: root, stdio: 'inherit', windowsHide: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+      cwd: root, stdio: 'inherit', windowsHide: true, signal: interrupt.signal,
+      env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_INCLUDE_PROCESS_ENV: 'false' },
     });
-    child.on('error', reject);
-    child.on('exit', code => code === 0 ? resolve() : reject(new Error('The local Worker command failed')));
+    process.once('SIGINT', abort);
+    process.once('SIGTERM', abort);
+    child.once('error', error => { cleanup(); reject(error); });
+    child.once('exit', code => { cleanup(); if (code === 0) resolve(); else reject(new Error('The local Worker command failed')); });
   });
 }
 
@@ -43,24 +48,13 @@ async function local() {
   const settingsFile = perUserConfig();
   const state = process.env.INTEL_LOCAL_STATE || join(settingsFile, '..', 'local-state');
   await mkdir(state, { recursive: true });
-  const configDir = await mkdtemp(join(tmpdir(), 'intel-local-'));
-  const config = join(configDir, 'wrangler.json');
-  let secrets = {};
-  try {
-    const content = await readFile(join(root, '.dev.vars'), 'utf8');
-    for (const line of content.split(/\r?\n/)) {
-      const match = line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/);
-      if (match) secrets[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
-    }
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const port = Number(process.env.INTEL_LOCAL_PORT || 8787);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid local port');
   const slash = path => path.replaceAll('\\', '/');
   const vars = {
     LOCAL_DEV: 'true', IDENTITY: 'dev-header', HUMAN_CHECK: 'none', OWNER_EMAILS: 'owner@example.com',
     SERVICE_TOKENS: '{"seed":"ingest","backup":"exporter","reader":"reader"}',
-    HUMAN_COOKIE_SECRET: randomBytes(32).toString('hex'), BOT_UA_ALLOWLIST: 'previewbot',
-    ...secrets, SITE_ORIGIN: 'http://localhost:' + port,
+    BOT_UA_ALLOWLIST: 'previewbot', SITE_ORIGIN: 'http://localhost:' + port,
   };
   const settings = {
     name: 'intel', main: slash(join(root, 'src', 'worker.ts')), compatibility_date: '2026-12-17',
@@ -68,13 +62,21 @@ async function local() {
     d1_databases: [{ binding: 'DB', database_name: 'intel', database_id: 'local-intel', migrations_dir: slash(join(root, 'migrations')) }],
     dev: { ip: 'localhost', port }, vars,
   };
-  const secretPath = join(configDir, '.dev.vars');
-  await writeFile(secretPath, Object.entries(settings.vars).map(([name, value]) => name + '=' + (value.includes("'") ? JSON.stringify(value) : "'" + value + "'")).join('\n'), { mode: 0o600 });
-  delete settings.vars;
-  await writeFile(config, JSON.stringify(settings));
-  await wrangler(config, state, ['d1', 'migrations', 'apply', 'intel', '--local']);
-  if (command === 'seed') await wrangler(config, state, ['d1', 'execute', 'intel', '--local', '--file', join(root, 'seed', 'sample.sql')]);
-  else await wrangler(config, state, ['dev', '--local']);
+  const configDir = await mkdtemp(join(tmpdir(), 'intel-local-'));
+  const config = join(configDir, 'wrangler.json');
+  try {
+    await writeFile(config, JSON.stringify(settings), { flag: 'wx', mode: 0o600 });
+    await wrangler(config, state, ['d1', 'migrations', 'apply', 'intel', '--local']);
+    if (command === 'seed') await wrangler(config, state, ['d1', 'execute', 'intel', '--local', '--file', join(root, 'seed', 'sample.sql')]);
+    else {
+      const devVars = join(root, '.dev.vars');
+      const present = await access(devVars).then(() => true, (error) => { if (error.code !== 'ENOENT') throw error; return false; });
+      await wrangler(config, state, ['dev', '--local', ...(present ? ['--env-file', devVars] : [])]);
+    }
+  } finally {
+    await unlink(config).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await rmdir(configDir);
+  }
 }
 
 try { await local(); }

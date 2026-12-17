@@ -78,4 +78,15 @@ describe('identity and human access', () => {
     expect((await humanSession(withCookie, config, later)).cookie).toContain('intel_human=');
     expect((await humanSession(withCookie, config, fixedClock(new Date('2026-01-01T12:00:00Z')))).valid).toBe(false);
   });
+
+  it('uses an in-memory human signing key only for explicit loopback development', async () => {
+    const config = { LOCAL_DEV: 'true', IDENTITY: 'dev-header' };
+    const local = new Request('http://localhost');
+    const { cookie } = await humanSession(local, config, clock, true);
+    expect(cookie).toContain('intel_human=');
+    const session = new Request(local.url, { headers: { Cookie: cookie.split(';')[0] } });
+    expect((await humanSession(session, config, clock)).valid).toBe(true);
+    expect((await humanSession(new Request(origin), config, clock, true)).cookie).toBe('');
+    expect((await humanSession(local, {}, clock, true)).cookie).toBe('');
+  });
 });

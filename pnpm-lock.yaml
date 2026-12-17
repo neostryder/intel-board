@@ -184,6 +184,13 @@ settings:
 importers:
 
   .:
+    dependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1(ajv@8.20.0)
     devDependencies:
       '@babel/core':
         specifier: 8.1.8
@@ -206,12 +213,6 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-      ajv-formats:
-        specifier: 3.0.1
-        version: 3.0.1(ajv@8.20.0)
       eslint:
         specifier: 10.17.0
         version: 10.17.0(supports-color@10.2.2)

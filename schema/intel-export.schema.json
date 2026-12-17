@@ -25,147 +25,55 @@
       ]
     },
     "entries": {
-      "$ref": "#/$defs/entries"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
     },
     "sources": {
-      "$ref": "#/$defs/sources"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
     },
     "sightings": {
-      "$ref": "#/$defs/sightings"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sighting"
+      }
     },
     "arenas": {
-      "$ref": "#/$defs/arenas"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/arena"
+      }
     },
     "supersessions": {
-      "$ref": "#/$defs/supersessions"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/supersession"
+      }
     },
     "events": {
-      "$ref": "#/$defs/events"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/event"
+      }
     },
     "contradictions": {
-      "$ref": "#/$defs/contradictions"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/contradiction"
+      }
     },
     "reports": {
       "type": "array",
       "items": {
-        "type": "object",
-        "required": ["id", "kind", "body", "visibility"],
-        "additionalProperties": false,
-        "properties": {
-          "id": { "type": "string" },
-          "kind": { "type": "string" },
-          "body": { "type": "string" },
-          "visibility": { "const": "public" }
-        }
+        "$ref": "#/$defs/report"
       }
     },
     "workflow": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "runs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "run_sources": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "run_entries": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "run_reports": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "seen": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "needs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "entry_needs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "leverage": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "proposals": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "external_refs": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "dispositions": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "host_profiles": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "fit_assessments": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "tricks": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "measurements": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "unlocks": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "duplicate_suggestions": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        }
-      }
+      "$ref": "#/$defs/workflow"
     }
   },
   "allOf": [
@@ -178,501 +86,2368 @@
         }
       },
       "then": {
+        "required": [
+          "reports"
+        ],
         "properties": {
-          "workflow": false
+          "workflow": false,
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "visibility": {
+                  "const": "public"
+                },
+                "stage": {
+                  "const": "tracked"
+                },
+                "private_fields": false,
+                "canonical_url": false,
+                "facts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "visibility": {
+                        "const": "public"
+                      }
+                    }
+                  }
+                },
+                "events": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/publicEvent"
+                  }
+                },
+                "sightings": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/publicSighting"
+                  }
+                }
+              }
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "visibility": {
+                  "const": "public"
+                },
+                "kind": {
+                  "not": {
+                    "enum": [
+                      "email",
+                      "conversation"
+                    ]
+                  }
+                },
+                "links": {
+                  "type": "array",
+                  "maxItems": 0
+                },
+                "series": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "visibility": {
+                          "const": "public"
+                        },
+                        "shape": {
+                          "enum": [
+                            "channel",
+                            "feed"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sightings": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/publicSighting"
+                  }
+                }
+              }
+            }
+          },
+          "sightings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/publicSighting"
+            }
+          },
+          "arenas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "visibility": {
+                  "const": "public"
+                },
+                "history": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/publicAssessment"
+                  }
+                },
+                "latest": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/publicAssessment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "supersessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "reason": false
+              }
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/publicEvent"
+            }
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "visibility": {
+                  "const": "public"
+                }
+              }
+            }
+          }
         }
       },
       "else": {
-        "properties": {
-          "workflow": true
-        },
         "required": [
           "workflow"
-        ]
+        ],
+        "properties": {
+          "reports": false
+        }
       }
     }
   ],
   "$defs": {
-    "facts": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "entry_id",
-          "key",
-          "value",
-          "source_id",
-          "verification",
-          "visibility"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "entry_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "key": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          },
-          "source_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "verification": {
-            "enum": [
-              "verified",
-              "vendor_claim",
-              "unverified"
-            ]
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
-          }
-        }
-      }
+    "id": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
     },
-    "entries": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "slug",
-          "name",
-          "kind",
-          "summary",
-          "body_md",
-          "visibility",
-          "stage",
-          "ring",
-          "tags",
-          "facts",
-          "links"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "slug": {
-            "type": "string",
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "body_md": {
-            "type": "string"
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
-          },
-          "stage": {
-            "enum": [
-              "candidate",
-              "tracked",
-              "archived"
-            ]
-          },
-          "ring": {
-            "enum": [
-              "adopt",
-              "trial",
-              "assess",
-              "watch",
-              "hold"
-            ]
-          },
-          "tags": {
-            "type": "array",
-            "items": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "maxLength": 240
+    },
+    "visibility": {
+      "enum": [
+        "public",
+        "signed_in",
+        "owner"
+      ]
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "entry_id",
+        "key",
+        "value",
+        "source_id",
+        "verification",
+        "visibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "entry_id": {
+          "$ref": "#/$defs/id"
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
               "type": "string"
+            },
+            {
+              "type": "null"
             }
-          },
-          "facts": {
-            "$ref": "#/$defs/facts"
-          },
-          "links": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "entry_id",
-                "kind",
-                "url"
-              ],
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-                },
-                "entry_id": {
-                  "type": "string",
-                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "url": {
-                  "type": "string"
+          ]
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verification": {
+          "enum": [
+            "verified",
+            "vendor_claim",
+            "unverified"
+          ]
+        },
+        "observed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "claimed_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verified_value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verified_how": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        }
+      }
+    },
+    "entryLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "entry_id",
+        "kind",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "entry_id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "sighting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "entry_id",
+        "source_id",
+        "seen_at",
+        "locator",
+        "stance",
+        "visibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "entry_id": {
+          "$ref": "#/$defs/id"
+        },
+        "source_id": {
+          "$ref": "#/$defs/id"
+        },
+        "seen_at": {
+          "type": "string"
+        },
+        "locator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "paraphrase": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stance": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "source_title": {
+          "type": "string"
+        }
+      }
+    },
+    "series": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "visibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "cadence": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "shape": {
+          "enum": [
+            "channel",
+            "feed",
+            "mailbox",
+            "newsletter"
+          ]
+        },
+        "hit_rate": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "sourceLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source_id",
+        "url",
+        "reach_state"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "source_id": {
+          "$ref": "#/$defs/id"
+        },
+        "url": {
+          "type": "string"
+        },
+        "reach_state": {
+          "type": "string"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "summary",
+        "visibility",
+        "sightings"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel_or_author": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "published_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reliability_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extraction_method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reach_state": {
+          "type": "string"
+        },
+        "series": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/series"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hit_rate": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceLink"
+          }
+        },
+        "sightings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sighting"
+          }
+        }
+      }
+    },
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "arena_id",
+        "name",
+        "weight"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "arena_id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "meaning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assessment_id",
+        "entry_id",
+        "criterion_id",
+        "score",
+        "rank"
+      ],
+      "properties": {
+        "assessment_id": {
+          "$ref": "#/$defs/id"
+        },
+        "entry_id": {
+          "$ref": "#/$defs/id"
+        },
+        "criterion_id": {
+          "$ref": "#/$defs/id"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "criterion_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "criterion_meaning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "criterion_weight": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entry_slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "entry_name": {
+          "type": "string"
+        },
+        "criterion": {
+          "type": "string"
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "arena_id",
+        "status",
+        "visibility",
+        "run_at",
+        "scores",
+        "evidence_entries",
+        "evidence_sources"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "arena_id": {
+          "$ref": "#/$defs/id"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "published"
+          ]
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "run_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "scores": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/score"
+          }
+        },
+        "evidence_entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "evidence_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "route_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ranker_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stability": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "arena": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "visibility",
+        "criteria",
+        "members",
+        "history"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "lens": {
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/criterion"
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assessment"
+          }
+        },
+        "latest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/assessment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "supersession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "older",
+        "newer",
+        "decided_at"
+      ],
+      "properties": {
+        "older": {
+          "$ref": "#/$defs/id"
+        },
+        "newer": {
+          "$ref": "#/$defs/id"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decided_at": {
+          "type": "string"
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "occurred_at",
+        "visibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "arena_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entry_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assessment_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replacement_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "contradiction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_id",
+        "fact_key",
+        "fact_a",
+        "fact_b"
+      ],
+      "properties": {
+        "entry_id": {
+          "$ref": "#/$defs/id"
+        },
+        "fact_key": {
+          "type": "string"
+        },
+        "fact_a": {
+          "$ref": "#/$defs/id"
+        },
+        "fact_b": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "body",
+        "visibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "$ref": "#/$defs/slug"
+        },
+        "body": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "kind",
+        "summary",
+        "body_md",
+        "visibility",
+        "stage",
+        "ring",
+        "tags",
+        "facts",
+        "links"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "body_md": {
+          "type": "string"
+        },
+        "visibility": {
+          "$ref": "#/$defs/visibility"
+        },
+        "stage": {
+          "enum": [
+            "candidate",
+            "tracked",
+            "archived"
+          ]
+        },
+        "ring": {
+          "enum": [
+            "adopt",
+            "trial",
+            "assess",
+            "watch",
+            "hold"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entryLink"
+          }
+        },
+        "hosting": {
+          "type": "string"
+        },
+        "license_class": {
+          "type": "string"
+        },
+        "modality": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "active_params": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maturity": {
+          "type": "string"
+        },
+        "cost_class": {
+          "type": "string"
+        },
+        "house_status": {
+          "type": "string"
+        },
+        "first_seen": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_checked": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recheck_after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recheck_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "deadline",
+                "price",
+                "release"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memory_gb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "superseded_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "releases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "slug",
+              "name",
+              "version",
+              "summary"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "slug": {
+                "$ref": "#/$defs/slug"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "summary": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "sightings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sighting"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event"
+          }
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "slug",
+              "name",
+              "relation",
+              "decided_at"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "slug": {
+                "$ref": "#/$defs/slug"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "relation": {
+                "enum": [
+                  "newer",
+                  "older"
+                ]
+              },
+              "decided_at": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "standings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "arena",
+              "slug",
+              "rank",
+              "of",
+              "scores"
+            ],
+            "properties": {
+              "arena": {
+                "type": "string"
+              },
+              "slug": {
+                "$ref": "#/$defs/slug"
+              },
+              "rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "of": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "prior_rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "scores": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/score"
                 }
+              }
+            }
+          }
+        },
+        "contradictions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contradiction"
+          }
+        },
+        "heat": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "canonical_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "private_fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry_id",
+              "field",
+              "value"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "field": {
+                "$ref": "#/$defs/slug"
+              },
+              "value": {
+                "type": "string"
               }
             }
           }
         }
       }
     },
-    "sources": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "summary",
-          "visibility"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
-          }
-        }
-      }
-    },
-    "sightings": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "entry_id",
-          "source_id",
-          "seen_at",
-          "locator",
-          "stance",
-          "visibility"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "entry_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "source_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "seen_at": {
-            "type": "string"
-          },
-          "locator": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "stance": {
-            "type": "string"
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
-          }
-        }
-      }
-    },
-    "scores": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "entry_id",
-          "criterion_id",
-          "score",
-          "rank"
-        ],
-        "properties": {
-          "entry_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "criterion_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "score": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 10
-          },
-          "rank": {
-            "type": "integer",
-            "minimum": 1
-          }
-        }
-      }
-    },
-    "history": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "arena_id",
-          "status",
-          "visibility",
-          "run_at",
-          "scores",
-          "evidence_entries",
-          "evidence_sources"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "arena_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "status": {
-            "enum": [
-              "draft",
-              "published"
-            ]
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
-          },
-          "run_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "scores": {
-            "$ref": "#/$defs/scores"
-          },
-          "evidence_entries": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-            }
-          },
-          "evidence_sources": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-            }
-          }
-        }
-      }
-    },
-    "arenas": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "slug",
-          "name",
-          "visibility",
-          "criteria",
-          "members",
-          "history"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
-          },
-          "criteria": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "name",
-                "weight"
-              ],
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "weight": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
-                }
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runs",
+        "run_sources",
+        "run_entries",
+        "run_reports",
+        "seen",
+        "needs",
+        "entry_needs",
+        "leverage",
+        "proposals",
+        "external_refs",
+        "dispositions",
+        "host_profiles",
+        "fit_assessments",
+        "tricks",
+        "measurements",
+        "unlocks",
+        "duplicate_suggestions"
+      ],
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "number",
+              "kind",
+              "started_at",
+              "status"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "kind": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "notes": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outbox_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "proposals_routed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "source_count": {
+                "type": "integer",
+                "minimum": 0
               }
             }
-          },
-          "members": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          }
+        },
+        "run_sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "run_id",
+              "source_id"
+            ],
+            "properties": {
+              "run_id": {
+                "$ref": "#/$defs/id"
+              },
+              "source_id": {
+                "$ref": "#/$defs/id"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             }
-          },
-          "history": {
-            "$ref": "#/$defs/history"
+          }
+        },
+        "run_entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "run_id",
+              "entry_id"
+            ],
+            "properties": {
+              "run_id": {
+                "$ref": "#/$defs/id"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "run_reports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "run_id",
+              "kind",
+              "body",
+              "visibility"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "run_id": {
+                "$ref": "#/$defs/id"
+              },
+              "kind": {
+                "$ref": "#/$defs/slug"
+              },
+              "body": {
+                "type": "string"
+              },
+              "visibility": {
+                "$ref": "#/$defs/visibility"
+              }
+            }
+          }
+        },
+        "seen": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fingerprint",
+              "entry_id",
+              "first_seen"
+            ],
+            "properties": {
+              "fingerprint": {
+                "type": "string"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "first_seen": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "destination",
+              "title",
+              "status"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "source_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind_of_find": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "priority_hint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_confirmed": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "entry_needs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry_id",
+              "need_id"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "need_id": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        },
+        "leverage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "entry_id",
+              "destination",
+              "note",
+              "effort"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "need_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "risk": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "what_would_change_the_call": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "entry_id",
+              "destination",
+              "disposition"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "disposition": {
+                "type": "string"
+              },
+              "effort": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "risk": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "what_would_change_the_call": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "external_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "system",
+              "external_id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "system": {
+                "type": "string"
+              },
+              "external_id": {
+                "type": "string"
+              },
+              "entry_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "proposal_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "dispositions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "entry_id",
+              "disposition",
+              "decided_by",
+              "decided_at"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "disposition": {
+                "type": "string"
+              },
+              "decided_by": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trigger_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trigger_kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "host_profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "label": {
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "memory_gb": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "accelerator_memory_gb": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "notes": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "fit_assessments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "entry_id",
+              "host_profile_id",
+              "tier",
+              "basis",
+              "assessed_at",
+              "tricks"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "host_profile_id": {
+                "$ref": "#/$defs/id"
+              },
+              "tier": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "assessed_at": {
+                "type": "string"
+              },
+              "quant": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "weights_gb": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kv_gb": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "context": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tokens_per_second": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "peak_memory_gb": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "engine": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tricks": {
+                "type": "string"
+              },
+              "job_it_would_do": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "replaces_entry": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "tricks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry_id",
+              "trick_status"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "trick_status": {
+                "type": "string"
+              },
+              "engine": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "claimed_gain": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "recipe": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "measurements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "entry_id",
+              "host_profile_id",
+              "metric",
+              "value",
+              "measured_at"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "host_profile_id": {
+                "$ref": "#/$defs/id"
+              },
+              "metric": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              },
+              "baseline_value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "measured_at": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "unlocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "technique_id",
+              "model_id"
+            ],
+            "properties": {
+              "technique_id": {
+                "$ref": "#/$defs/id"
+              },
+              "model_id": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        },
+        "duplicate_suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry_id",
+              "other_id",
+              "score"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/$defs/id"
+              },
+              "other_id": {
+                "$ref": "#/$defs/id"
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
           }
         }
       }
     },
-    "supersessions": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "older",
-          "newer",
-          "decided_at"
-        ],
-        "properties": {
-          "older": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "newer": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "decided_at": {
-            "type": "string"
-          }
+    "publicSighting": {
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "const": "public"
         }
       }
     },
-    "events": {
-      "type": "array",
-      "items": {
-        "type": "object",
+    "publicAssessment": {
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "const": "public"
+        },
+        "status": {
+          "const": "published"
+        }
+      }
+    },
+    "publicEvent": {
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "const": "public"
+        },
+        "actor": false,
+        "detail": false,
+        "replacement_id": false
+      },
+      "if": {
         "required": [
-          "id",
-          "kind",
-          "occurred_at",
-          "visibility"
+          "kind"
         ],
         "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
           "kind": {
-            "type": "string"
-          },
-          "occurred_at": {
-            "type": "string"
-          },
-          "visibility": {
-            "enum": [
-              "public",
-              "signed_in",
-              "owner"
-            ]
+            "const": "rank_changed"
           }
         }
-      }
-    },
-    "contradictions": {
-      "type": "array",
-      "items": {
-        "type": "object",
+      },
+      "then": {
         "required": [
-          "entry_id",
-          "fact_key",
-          "fact_a",
-          "fact_b"
+          "assessment_id"
         ],
         "properties": {
-          "entry_id": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "fact_key": {
-            "type": "string"
-          },
-          "fact_a": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
-          },
-          "fact_b": {
-            "type": "string",
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          "assessment_id": {
+            "$ref": "#/$defs/id"
           }
         }
       }

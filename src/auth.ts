@@ -10,6 +10,7 @@ const service = (env: Env, actor: string): Principal | null => {
   const role = roleMap(env)[actor];
   return ['ingest', 'reader', 'exporter'].includes(role) ? { tier: role === 'ingest' || role === 'exporter' ? 'owner' : 'signed_in', role, actor } : null;
 };
+const loopback = (hostname: string) => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
 
 async function user(env: Env, subject: string, email: string): Promise<Principal> {
   const owners = setting(env, 'OWNER_EMAILS').toLowerCase().split(',').map(value => value.trim()).filter(Boolean);
@@ -22,7 +23,7 @@ export function devIdentity(env: Env): Identity {
   return {
     async authenticate(request) {
       const origin = new URL(request.url);
-      if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) return null;
+      if (!loopback(origin.hostname)) return null;
       const machine = request.headers.get('X-Intel-Dev-Service');
       if (machine) return service(env, machine);
       const subject = request.headers.get('X-Intel-Dev-User');
@@ -119,8 +120,13 @@ export function turnstile(env: Env, transport: Transport): HumanCheck {
   };
 }
 
+let localCookieKey: string | undefined;
 export async function humanSession(request: Request, env: Env, clock: Clock, renew = false) {
-  const secret = setting(env, 'HUMAN_COOKIE_SECRET');
+  let secret = setting(env, 'HUMAN_COOKIE_SECRET');
+  if (!secret && setting(env, 'LOCAL_DEV') === 'true' && setting(env, 'IDENTITY') === 'dev-header' && loopback(new URL(request.url).hostname)) {
+    localCookieKey ??= base64url(crypto.getRandomValues(new Uint8Array(32)));
+    secret = localCookieKey;
+  }
   const now = Math.floor(clock.now().valueOf() / 1000);
   const hours = Number(setting(env, 'HUMAN_TTL_HOURS', '12'));
   const ttl = Number.isFinite(hours) && hours > 0 ? Math.floor(hours * 3600) : 43200;
