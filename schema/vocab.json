@@ -186,5 +186,18 @@
     "video",
     "multimodal",
     "embedding"
+  ],
+  "link_kind": [
+    "official",
+    "repo",
+    "docs",
+    "paper",
+    "pricing"
+  ],
+  "series_shape": [
+    "channel",
+    "feed",
+    "newsletter",
+    "mailbox"
   ]
 }

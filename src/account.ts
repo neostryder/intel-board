@@ -80,14 +80,16 @@ export async function accountRoute(scope: RequestScope, reader: Reader, resource
     if (Number(count.total) >= cap) reject(429, 'Daily submission cap reached');
     const combined = [canonical, note].filter(Boolean).join('\n');
     const scan = await ports.scanner.scan(combined).catch(() => ({ verdict: 'flagged', score: 1 }));
-    const recent = await ports.storage.all(q('SELECT id, canonical_url, note FROM submissions ORDER BY created_at DESC LIMIT 500'));
     const terms = words(note);
-    const duplicate = recent.find(row => canonical && canonical === row.canonical_url) ?? recent.find(row => terms.size >= 4 && similarity(terms, words(row.note)) >= 0.8);
+    const recent = terms.size >= 4 ? await ports.storage.all(q('SELECT id, note FROM submissions WHERE note IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 500')) : [];
+    const duplicate = recent.find(row => similarity(terms, words(row.note)) >= 0.8);
     const id = writer.id();
     const state = scan.verdict === 'flagged' || scan.score >= 0.6 ? 'flagged' : 'awaiting_approval';
-    writer.add(q(`INSERT INTO submissions (id,user_id,url,canonical_url,note,state,scan_verdict,scan_score,duplicate_of,created_at)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM submissions WHERE user_id = ? AND created_at >= ?) < ?`,
-      id, user, rawURL, canonical, note, state, scan.verdict, scan.score, typeof duplicate?.id === 'string' ? duplicate.id : null, writer.now, user, start, cap));
+    writer.add(q(`INSERT INTO submissions (id,user_id,url,canonical_url,note,state,scan_verdict,scan_score,duplicate_of,duplicate_entry_id,created_at)
+      SELECT ?,?,?,?,?,?,?,?,coalesce((SELECT id FROM submissions WHERE canonical_url = ? ORDER BY created_at, id LIMIT 1), ?),
+        (SELECT id FROM entries WHERE canonical_url = ? AND stage <> 'archived'), ?
+      WHERE (SELECT count(*) FROM submissions WHERE user_id = ? AND created_at >= ?) < ?`,
+      id, user, rawURL, canonical, note, state, scan.verdict, scan.score, canonical, typeof duplicate?.id === 'string' ? duplicate.id : null, canonical, writer.now, user, start, cap));
     writer.add(q(`INSERT INTO events (id, kind, occurred_at, actor, user_id, visibility)
       SELECT ?, 'submission_created', ?, ?, ?, 'signed_in' WHERE EXISTS (SELECT 1 FROM submissions WHERE id = ?)`,
       writer.id(), writer.now, principal.actor ?? null, user, id));
@@ -114,7 +116,10 @@ export async function accountRoute(scope: RequestScope, reader: Reader, resource
     else {
       const fields: Record<string, Value> = table === 'user_states' ? { state: value('state', data.state), updated_at: writer.now } :
         table === 'user_notes' ? { note: value('note', data.note), updated_at: writer.now } :
-          { triggers: JSON.stringify([...new Set(array(data.triggers, vocab.trigger.length).map(trigger => value('trigger', trigger)))]) };
+          { triggers: JSON.stringify([...new Set(array(data.triggers, vocab.trigger.length).map(trigger => {
+            if (trigger === null) reject(422, 'A watch trigger must be a controlled term');
+            return value('trigger', trigger);
+          }))]) };
       writer.add(upsert(table, { user_id: user, entry_id: id, ...fields }, ['user_id', 'entry_id']));
     }
     return writer.commit({ ok: true }, data);

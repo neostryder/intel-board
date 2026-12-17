@@ -19,6 +19,13 @@ const by = (rows: Row[], column: string) => {
 const omit = (row: Row, ...keys: string[]) => Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
 const expose = (row: Row, keys: string) => Object.fromEntries(keys.split(' ').map(key => [key, row[key]]));
 
+function memoryClass(facts: Row[]) {
+  const measurements = facts.filter(row => row.verification === 'verified' && ['memory class', 'memory_gb', 'memory'].includes(String(row.key).toLowerCase()) && ['gb', 'gib'].includes(String(row.unit).toLowerCase()))
+    .map(row => String(row.verified_value ?? row.value).trim()).filter(text => /^\d+(?:\.\d+)?$/.test(text)).map(Number);
+  const required = Math.max(0, ...measurements);
+  return required > 0 ? [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 512, 1024].find(size => size >= required) ?? null : null;
+}
+
 export const workflowTables = [
   'runs', 'run_sources', 'run_entries', 'run_reports', 'seen', 'needs', 'entry_needs', 'leverage', 'proposals',
   'external_refs', 'dispositions', 'host_profiles', 'fit_assessments', 'tricks', 'measurements', 'unlocks', 'duplicate_suggestions',
@@ -125,6 +132,7 @@ export class Reader {
     const events = rows(raw.events).filter(row =>
       (row.entry_id == null || entries.has(row.entry_id)) && (row.source_id == null || sourceIds.has(row.source_id)) &&
       (row.arena_id == null || arenaIds.has(row.arena_id)) && (row.user_id == null || row.user_id === this.principal.user) &&
+      (owner || row.kind !== 'superseded' || entries.has(row.replacement_id)) &&
       (row.kind !== 'rank_changed' || published.has(row.assessment_id)),
     ).map(row => owner ? omit(row, 'user_id') : expose(row, 'id kind entry_id source_id arena_id assessment_id occurred_at visibility'));
     const eventsByEntry = by(events, 'entry_id');
@@ -132,13 +140,15 @@ export class Reader {
     const signals = new Map(raw.entry_signals.map(row => [row.entry_id, row]));
     const items: Row[] = core.map(row => {
       const signal = signals.get(row.id);
+      const entryFacts = factGroups.get(row.id) ?? [];
       return {
-        ...expose(row, 'id slug name kind summary body_md hosting license_class modality size_label active_params vendor maturity cost_class ring house_status first_seen last_checked recheck_after recheck_kind visibility stage family version memory_gb created_at updated_at'),
+        ...expose(row, 'id slug name kind summary body_md hosting license_class modality size_label active_params vendor maturity cost_class ring house_status first_seen last_checked recheck_after recheck_kind visibility stage family version created_at updated_at'),
+        memory_gb: owner ? row.memory_gb : memoryClass(entryFacts),
         superseded_by: entries.has(row.superseded_by) ? row.superseded_by : null,
         parent_id: entries.has(row.parent_id) ? row.parent_id : null,
         releases: core.filter(child => child.kind === 'release' && child.parent_id === row.id).map(child => expose(child, 'id slug name version summary')),
         tags: (tags.get(row.id) ?? []).map(tag => tag.tag),
-        facts: factGroups.get(row.id) ?? [],
+        facts: entryFacts,
         links: links.get(row.id) ?? [],
         sightings: (sightingsByEntry.get(row.id) ?? []).map(item => ({ ...item, source_title: sourceIds.get(item.source_id)?.title })),
         events: eventsByEntry.get(row.id) ?? [],
@@ -208,6 +218,11 @@ export class Reader {
     return rows.map(row => row.snapshot ? JSON.parse(String(row.snapshot)) as Row : omit(row, 'snapshot'));
   }
 
+  async runEntryIds(run: string) {
+    if (this.principal.tier !== 'owner') return [];
+    return this.storage.all(q('SELECT entry_id FROM run_entries WHERE run_id = ? ORDER BY entry_id', run));
+  }
+
   async runsByNumber(number: number) {
     if (this.principal.role !== 'ingest') return [];
     return this.storage.all(q('SELECT id, number, status FROM runs WHERE number = ?', number));
@@ -219,7 +234,7 @@ export class Reader {
     const { entries } = await this.board();
     const ids = byId(entries);
     if (table === 'submissions') return rows.map(row => ({
-      ...omit(row, 'user_id', 'decided_by', 'duplicate_of'),
+      ...omit(row, 'user_id', 'decided_by', 'duplicate_of', 'duplicate_entry_id'),
       resulting_entry_id: ids.has(row.resulting_entry_id) ? row.resulting_entry_id : null,
     }));
     return rows.filter(row => row.entry_id === undefined || ids.has(row.entry_id)).map(row => ({
@@ -251,6 +266,11 @@ export class Reader {
   async approvedSubmissions() {
     if (this.principal.role !== 'ingest') return [];
     return this.storage.all(q("SELECT id, url, canonical_url, note, state, created_at FROM submissions WHERE state = 'approved' ORDER BY created_at DESC, id DESC"));
+  }
+
+  async supersessionRefs(entry: string) {
+    if (this.principal.tier !== 'owner') return [];
+    return this.storage.all(q('SELECT r.* FROM external_refs r LEFT JOIN proposals p ON p.id = r.proposal_id WHERE r.entry_id = ? OR p.entry_id = ? ORDER BY r.id', entry, entry));
   }
 
   async account() {

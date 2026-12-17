@@ -2,7 +2,7 @@ import { reject, safeURL } from './http';
 import type { Row, Value } from './ports';
 import { vocab } from './vocab';
 
-type RuleName = keyof typeof vocab | 'text' | 'note' | 'report' | 'url' | 'slug' | 'date' | 'id' | 'fingerprint' | 'number' | 'integer' | 'json';
+type RuleName = keyof typeof vocab | 'text' | 'note' | 'report' | 'url' | 'slug' | 'date' | 'id' | 'fingerprint' | 'number' | 'integer' | 'json' | 'trick_list';
 type RuleMap = Record<string, RuleName>;
 type Schema = { fields: RuleMap; required: string[]; keys: string[] };
 function schema(fields: RuleMap, required = '', keys = 'id'): Schema {
@@ -12,14 +12,14 @@ export const rules = {
   entries: schema({
     slug: 'slug', name: 'text', kind: 'kind', summary: 'note', body_md: 'report', hosting: 'hosting', license_class: 'license_class',
     modality: 'text', size_label: 'text', active_params: 'number', vendor: 'text', maturity: 'maturity', cost_class: 'cost_class',
-    ring: 'ring', house_status: 'house_status', superseded_by: 'id', first_seen: 'date', last_checked: 'date', recheck_after: 'date', recheck_kind: 'recheck_kind',
+    ring: 'ring', house_status: 'house_status', first_seen: 'date', last_checked: 'date', recheck_after: 'date', recheck_kind: 'recheck_kind',
     visibility: 'visibility', stage: 'stage', family: 'text', version: 'text', parent_id: 'id', canonical_url: 'url', memory_gb: 'number',
   }, 'slug name kind'),
   entry_facts: schema({ entry_id: 'id', key: 'text', value: 'note', unit: 'text', source_id: 'id', verification: 'verification', observed_at: 'date', visibility: 'visibility', claimed_value: 'text', verified_value: 'text', verified_how: 'note' }, 'entry_id key value'),
-  entry_links: schema({ entry_id: 'id', kind: 'text', url: 'url' }, 'entry_id kind url'),
+  entry_links: schema({ entry_id: 'id', kind: 'link_kind', url: 'url' }, 'entry_id kind url'),
   entry_fields_private: schema({ entry_id: 'id', field: 'slug', value: 'note' }, 'entry_id field value', 'entry_id field'),
   sources: schema({ title: 'text', url: 'url', channel_or_author: 'text', published_at: 'date', summary: 'note', reliability_note: 'note', visibility: 'visibility', series_id: 'id', duration_seconds: 'integer', language: 'text', extraction_method: 'text', reach_state: 'reach_state', public_stub: 'note', kind: 'source_kind' }, 'title kind'),
-  source_series: schema({ label: 'text', cadence: 'text', reliability: 'number', visibility: 'visibility', shape: 'slug' }, 'label'),
+  source_series: schema({ label: 'text', cadence: 'text', reliability: 'number', visibility: 'visibility', shape: 'series_shape' }, 'label'),
   source_links: schema({ source_id: 'id', url: 'url', reach_state: 'reach_state' }, 'source_id url'),
   sightings: schema({ source_id: 'id', entry_id: 'id', seen_at: 'date', locator: 'text', paraphrase: 'note', stance: 'stance', visibility: 'visibility' }, 'source_id entry_id'),
   arenas: schema({ slug: 'slug', name: 'text', description: 'note', lens: 'lens', visibility: 'visibility' }, 'slug name'),
@@ -38,7 +38,7 @@ export const rules = {
   external_refs: schema({ entry_id: 'id', proposal_id: 'id', system: 'text', external_id: 'text', url: 'url', state: 'text' }, 'system external_id'),
   dispositions: schema({ entry_id: 'id', disposition: 'disposition', reason: 'note', trigger_at: 'date', trigger_kind: 'text' }, 'entry_id disposition'),
   host_profiles: schema({ label: 'text', kind: 'text', memory_gb: 'number', accelerator_memory_gb: 'number', notes: 'note' }, 'label'),
-  fit_assessments: schema({ entry_id: 'id', host_profile_id: 'id', tier: 'fit_tier', quant: 'text', weights_gb: 'number', kv_gb: 'number', context: 'integer', basis: 'basis', tokens_per_second: 'number', peak_memory_gb: 'number', engine: 'text', tricks: 'json', job_it_would_do: 'note', replaces_entry: 'id', assessed_at: 'date' }, 'entry_id host_profile_id tier basis'),
+  fit_assessments: schema({ entry_id: 'id', host_profile_id: 'id', tier: 'fit_tier', quant: 'text', weights_gb: 'number', kv_gb: 'number', context: 'integer', basis: 'basis', tokens_per_second: 'number', peak_memory_gb: 'number', engine: 'text', tricks: 'trick_list', job_it_would_do: 'note', replaces_entry: 'id', assessed_at: 'date' }, 'entry_id host_profile_id tier basis'),
   tricks: schema({ entry_id: 'id', trick_status: 'trick_status', engine: 'text', flag: 'text', claimed_gain: 'note', source_id: 'id', recipe: 'report' }, 'entry_id trick_status', 'entry_id'),
   measurements: schema({ entry_id: 'id', host_profile_id: 'id', metric: 'text', value: 'number', baseline_value: 'number', measured_at: 'date' }, 'entry_id host_profile_id metric value'),
   unlocks: schema({ technique_id: 'id', model_id: 'id' }, 'technique_id model_id', 'technique_id model_id'),
@@ -56,6 +56,10 @@ export function array(input: unknown, max = 50): unknown[] {
 }
 
 export function value(rule: RuleName, input: unknown): Value {
+  if (rule === 'trick_list') {
+    if (!Array.isArray(input) || input.length > 32 || input.some(item => typeof item !== 'string' || !item.trim() || item.length > 240 || item.includes('\0'))) reject(422, 'Tricks must be a list of names');
+    return JSON.stringify(input);
+  }
   if (input === null) return null;
   if (rule === 'json') {
     const json = JSON.stringify(input);

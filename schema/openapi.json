@@ -4005,10 +4005,297 @@
                   "run_id": {
                     "type": "string",
                     "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                  },
+                  "draft": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "slug": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                        "maxLength": 240
+                      },
+                      "name": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "model",
+                          "tool",
+                          "service",
+                          "repo",
+                          "hardware",
+                          "technique",
+                          "design_pattern",
+                          "concept",
+                          "paper",
+                          "release",
+                          "price_change"
+                        ]
+                      },
+                      "summary": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 8000
+                      },
+                      "body_md": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 192000
+                      },
+                      "hosting": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "local",
+                          "hosted",
+                          "hybrid",
+                          "n/a",
+                          null
+                        ]
+                      },
+                      "license_class": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "open",
+                          "weights-open",
+                          "source-available",
+                          "proprietary",
+                          "n/a",
+                          null
+                        ]
+                      },
+                      "modality": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 240
+                      },
+                      "size_label": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 240
+                      },
+                      "active_params": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "vendor": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 240
+                      },
+                      "maturity": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "experimental",
+                          "emerging",
+                          "stable",
+                          "mature",
+                          "fading",
+                          null
+                        ]
+                      },
+                      "cost_class": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "free",
+                          "low",
+                          "medium",
+                          "high",
+                          "n/a",
+                          null
+                        ]
+                      },
+                      "ring": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "adopt",
+                          "trial",
+                          "assess",
+                          "watch",
+                          "hold",
+                          null
+                        ]
+                      },
+                      "house_status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "new",
+                          "reviewing",
+                          "adopted",
+                          "implemented",
+                          "rejected",
+                          "superseded",
+                          "deferred",
+                          null
+                        ]
+                      },
+                      "first_seen": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "last_checked": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "recheck_after": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "family": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 240
+                      },
+                      "version": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 240
+                      },
+                      "parent_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                      },
+                      "canonical_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uri",
+                        "maxLength": 2048,
+                        "pattern": "^https?://"
+                      },
+                      "memory_gb": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                          "maxLength": 240
+                        },
+                        "maxItems": 30
+                      },
+                      "recheck_kind": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "deadline",
+                          "price",
+                          "release",
+                          null
+                        ]
+                      }
+                    },
+                    "required": [
+                      "slug",
+                      "name",
+                      "kind"
+                    ]
                   }
                 },
-                "required": [
-                  "resulting_entry_id"
+                "anyOf": [
+                  {
+                    "required": [
+                      "resulting_entry_id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "draft"
+                    ]
+                  }
                 ]
               }
             }
@@ -4509,6 +4796,14 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
             }
           }
         ],
@@ -10313,7 +10608,8 @@
               "local",
               "hosted",
               "hybrid",
-              "n/a"
+              "n/a",
+              null
             ]
           },
           "license_class": {
@@ -10326,7 +10622,8 @@
               "weights-open",
               "source-available",
               "proprietary",
-              "n/a"
+              "n/a",
+              null
             ]
           },
           "modality": {
@@ -10347,7 +10644,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "vendor": {
             "type": [
@@ -10366,7 +10664,8 @@
               "emerging",
               "stable",
               "mature",
-              "fading"
+              "fading",
+              null
             ]
           },
           "cost_class": {
@@ -10379,7 +10678,8 @@
               "low",
               "medium",
               "high",
-              "n/a"
+              "n/a",
+              null
             ]
           },
           "ring": {
@@ -10392,7 +10692,8 @@
               "trial",
               "assess",
               "watch",
-              "hold"
+              "hold",
+              null
             ]
           },
           "house_status": {
@@ -10407,15 +10708,9 @@
               "implemented",
               "rejected",
               "superseded",
-              "deferred"
+              "deferred",
+              null
             ]
-          },
-          "superseded_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
           },
           "first_seen": {
             "anyOf": [
@@ -10482,7 +10777,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "stage": {
@@ -10493,7 +10789,8 @@
             "enum": [
               "candidate",
               "tracked",
-              "archived"
+              "archived",
+              null
             ]
           },
           "family": {
@@ -10530,7 +10827,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "run_id": {
             "type": "string",
@@ -10623,7 +10921,8 @@
               "local",
               "hosted",
               "hybrid",
-              "n/a"
+              "n/a",
+              null
             ]
           },
           "license_class": {
@@ -10636,7 +10935,8 @@
               "weights-open",
               "source-available",
               "proprietary",
-              "n/a"
+              "n/a",
+              null
             ]
           },
           "modality": {
@@ -10657,7 +10957,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "vendor": {
             "type": [
@@ -10676,7 +10977,8 @@
               "emerging",
               "stable",
               "mature",
-              "fading"
+              "fading",
+              null
             ]
           },
           "cost_class": {
@@ -10689,7 +10991,8 @@
               "low",
               "medium",
               "high",
-              "n/a"
+              "n/a",
+              null
             ]
           },
           "ring": {
@@ -10702,7 +11005,8 @@
               "trial",
               "assess",
               "watch",
-              "hold"
+              "hold",
+              null
             ]
           },
           "house_status": {
@@ -10717,15 +11021,9 @@
               "implemented",
               "rejected",
               "superseded",
-              "deferred"
+              "deferred",
+              null
             ]
-          },
-          "superseded_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
           },
           "first_seen": {
             "anyOf": [
@@ -10792,7 +11090,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "stage": {
@@ -10803,7 +11102,8 @@
             "enum": [
               "candidate",
               "tracked",
-              "archived"
+              "archived",
+              null
             ]
           },
           "family": {
@@ -10840,7 +11140,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "run_id": {
             "type": "string",
@@ -10861,6 +11162,18 @@
           "fingerprint": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+          },
+          "recheck_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "deadline",
+              "price",
+              "release",
+              null
+            ]
           }
         }
       },
@@ -10902,7 +11215,8 @@
             "enum": [
               "verified",
               "vendor_claim",
-              "unverified"
+              "unverified",
+              null
             ]
           },
           "observed_at": {
@@ -10932,7 +11246,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "claimed_value": {
@@ -10959,6 +11274,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -10977,7 +11296,13 @@
           },
           "kind": {
             "type": "string",
-            "maxLength": 240
+            "enum": [
+              "official",
+              "repo",
+              "docs",
+              "paper",
+              "pricing"
+            ]
           },
           "url": {
             "type": "string",
@@ -10988,6 +11313,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -11089,7 +11418,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "series_id": {
@@ -11103,7 +11433,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "language": {
             "type": [
@@ -11128,7 +11459,8 @@
               "reached",
               "partial",
               "unreached",
-              "blocked"
+              "blocked",
+              null
             ]
           },
           "public_stub": {
@@ -11230,7 +11562,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "series_id": {
@@ -11244,7 +11577,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "language": {
             "type": [
@@ -11269,7 +11603,8 @@
               "reached",
               "partial",
               "unreached",
-              "blocked"
+              "blocked",
+              null
             ]
           },
           "public_stub": {
@@ -11331,20 +11666,26 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "shape": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-            "maxLength": 240
+            "type": "string",
+            "enum": [
+              "channel",
+              "feed",
+              "newsletter",
+              "mailbox"
+            ]
           },
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -11374,7 +11715,8 @@
               "reached",
               "partial",
               "unreached",
-              "blocked"
+              "blocked",
+              null
             ]
           },
           "run_id": {
@@ -11441,7 +11783,8 @@
               "positive",
               "neutral",
               "negative",
-              "claim"
+              "claim",
+              null
             ]
           },
           "visibility": {
@@ -11452,7 +11795,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "run_id": {
@@ -11495,7 +11839,8 @@
             ],
             "enum": [
               "general",
-              "stack"
+              "stack",
+              null
             ]
           },
           "visibility": {
@@ -11506,12 +11851,17 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -11546,7 +11896,8 @@
             ],
             "enum": [
               "general",
-              "stack"
+              "stack",
+              null
             ]
           },
           "visibility": {
@@ -11557,12 +11908,17 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         }
       },
@@ -11591,6 +11947,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -11614,6 +11974,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -11682,7 +12046,8 @@
             ],
             "enum": [
               "draft",
-              "published"
+              "published",
+              null
             ]
           },
           "visibility": {
@@ -11693,7 +12058,8 @@
             "enum": [
               "public",
               "signed_in",
-              "owner"
+              "owner",
+              null
             ]
           },
           "run_id": {
@@ -11752,6 +12118,10 @@
               "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
             },
             "maxItems": 50
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -12385,13 +12755,15 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "accelerator_memory_gb": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "notes": {
             "type": [
@@ -12403,6 +12775,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -12440,19 +12816,22 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "kv_gb": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "context": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "minimum": 1
           },
           "basis": {
             "type": "string",
@@ -12465,13 +12844,15 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "peak_memory_gb": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "minimum": 0
           },
           "engine": {
             "type": [
@@ -12481,12 +12862,12 @@
             "maxLength": 240
           },
           "tricks": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 240
+            }
           },
           "job_it_would_do": {
             "type": [
@@ -12524,6 +12905,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -12588,6 +12973,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -12642,6 +13031,10 @@
           "run_id": {
             "type": "string",
             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+          },
+          "run_locator": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
@@ -12785,7 +13178,8 @@
                     "local",
                     "hosted",
                     "hybrid",
-                    "n/a"
+                    "n/a",
+                    null
                   ]
                 },
                 "license_class": {
@@ -12798,7 +13192,8 @@
                     "weights-open",
                     "source-available",
                     "proprietary",
-                    "n/a"
+                    "n/a",
+                    null
                   ]
                 },
                 "modality": {
@@ -12819,7 +13214,8 @@
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "vendor": {
                   "type": [
@@ -12838,7 +13234,8 @@
                     "emerging",
                     "stable",
                     "mature",
-                    "fading"
+                    "fading",
+                    null
                   ]
                 },
                 "cost_class": {
@@ -12851,7 +13248,8 @@
                     "low",
                     "medium",
                     "high",
-                    "n/a"
+                    "n/a",
+                    null
                   ]
                 },
                 "ring": {
@@ -12864,7 +13262,8 @@
                     "trial",
                     "assess",
                     "watch",
-                    "hold"
+                    "hold",
+                    null
                   ]
                 },
                 "house_status": {
@@ -12879,15 +13278,9 @@
                     "implemented",
                     "rejected",
                     "superseded",
-                    "deferred"
+                    "deferred",
+                    null
                   ]
-                },
-                "superseded_by": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
                 },
                 "first_seen": {
                   "anyOf": [
@@ -12954,7 +13347,8 @@
                   "enum": [
                     "public",
                     "signed_in",
-                    "owner"
+                    "owner",
+                    null
                   ]
                 },
                 "stage": {
@@ -12965,7 +13359,8 @@
                   "enum": [
                     "candidate",
                     "tracked",
-                    "archived"
+                    "archived",
+                    null
                   ]
                 },
                 "family": {
@@ -13002,7 +13397,8 @@
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "run_id": {
                   "type": "string",
@@ -13112,7 +13508,8 @@
                   "enum": [
                     "public",
                     "signed_in",
-                    "owner"
+                    "owner",
+                    null
                   ]
                 },
                 "series_id": {
@@ -13126,7 +13523,8 @@
                   "type": [
                     "integer",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "language": {
                   "type": [
@@ -13151,7 +13549,8 @@
                     "reached",
                     "partial",
                     "unreached",
-                    "blocked"
+                    "blocked",
+                    null
                   ]
                 },
                 "public_stub": {
@@ -13230,7 +13629,8 @@
                   "enum": [
                     "verified",
                     "vendor_claim",
-                    "unverified"
+                    "unverified",
+                    null
                   ]
                 },
                 "observed_at": {
@@ -13260,7 +13660,8 @@
                   "enum": [
                     "public",
                     "signed_in",
-                    "owner"
+                    "owner",
+                    null
                   ]
                 },
                 "claimed_value": {
@@ -13298,6 +13699,10 @@
                   "format": "uri",
                   "maxLength": 2048,
                   "pattern": "^https?://"
+                },
+                "run_locator": {
+                  "type": "string",
+                  "maxLength": 240
                 }
               },
               "required": [
@@ -13363,7 +13768,8 @@
                     "positive",
                     "neutral",
                     "negative",
-                    "claim"
+                    "claim",
+                    null
                   ]
                 },
                 "visibility": {
@@ -13374,7 +13780,8 @@
                   "enum": [
                     "public",
                     "signed_in",
-                    "owner"
+                    "owner",
+                    null
                   ]
                 },
                 "run_id": {
@@ -13426,7 +13833,8 @@
                   "enum": [
                     "public",
                     "signed_in",
-                    "owner"
+                    "owner",
+                    null
                   ]
                 },
                 "parts": {
@@ -13475,19 +13883,22 @@
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "kv_gb": {
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "context": {
                   "type": [
                     "integer",
                     "null"
-                  ]
+                  ],
+                  "minimum": 1
                 },
                 "basis": {
                   "type": "string",
@@ -13500,13 +13911,15 @@
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "peak_memory_gb": {
                   "type": [
                     "number",
                     "null"
-                  ]
+                  ],
+                  "minimum": 0
                 },
                 "engine": {
                   "type": [
@@ -13516,12 +13929,12 @@
                   "maxLength": 240
                 },
                 "tricks": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 240
+                  }
                 },
                 "job_it_would_do": {
                   "type": [
@@ -13563,6 +13976,10 @@
                 "entry_slug": {
                   "type": "string",
                   "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "maxLength": 240
+                },
+                "run_locator": {
+                  "type": "string",
                   "maxLength": 240
                 }
               },
@@ -13628,6 +14045,10 @@
                   "type": "string",
                   "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                   "maxLength": 240
+                },
+                "run_locator": {
+                  "type": "string",
+                  "maxLength": 240
                 }
               },
               "required": [
@@ -13650,7 +14071,13 @@
                 },
                 "kind": {
                   "type": "string",
-                  "maxLength": 240
+                  "enum": [
+                    "official",
+                    "repo",
+                    "docs",
+                    "paper",
+                    "pricing"
+                  ]
                 },
                 "url": {
                   "type": "string",
@@ -13665,6 +14092,10 @@
                 "entry_slug": {
                   "type": "string",
                   "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "maxLength": 240
+                },
+                "run_locator": {
+                  "type": "string",
                   "maxLength": 240
                 }
               },
@@ -13700,7 +14131,8 @@
                     "reached",
                     "partial",
                     "unreached",
-                    "blocked"
+                    "blocked",
+                    null
                   ]
                 },
                 "run_id": {

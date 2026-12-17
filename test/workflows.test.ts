@@ -346,4 +346,91 @@ describe('board workflows', () => {
     expect(await detail.json()).toEqual(firstRow);
     expect((await f.request(path + '?cursor=invalid', 'owner')).status).toBe(400);
   });
+
+  it('finds old exact submission duplicates and keeps explicit drafts private until triage', async () => {
+    const f = fixture();
+    const url = 'https://example.com/older';
+    f.db.prepare('UPDATE submissions SET canonical_url = ? WHERE id = ?').run(url, id(850));
+    f.db.prepare('UPDATE entries SET canonical_url = ? WHERE id = ?').run(url, id(1));
+    f.db.exec(`WITH RECURSIVE n(num) AS (VALUES(30000) UNION ALL SELECT num+1 FROM n WHERE num<30500)
+      INSERT INTO submissions(id,user_id,created_at) SELECT printf('%026d',num),(SELECT user_id FROM submissions LIMIT 1),'2026-12-16' FROM n;`);
+    const created = await f.request('/api/v1/me/submissions', 'other', 'POST', { url });
+    const submission = await created.json() as { id: string };
+    expect(created.status).toBe(200);
+    expect((await f.storage.all(f.q('SELECT duplicate_of, duplicate_entry_id FROM submissions WHERE id = ?', submission.id)))[0]).toEqual({ duplicate_of: id(850), duplicate_entry_id: id(1) });
+    expect((await f.request('/api/v1/owner/submissions/' + submission.id, 'owner', 'PATCH', { state: 'approved' })).status).toBe(200);
+    const endpoint = '/api/v1/svc/assessed/' + submission.id;
+    expect((await f.request(endpoint, 'seed', 'POST', { resulting_entry_id: id(15) })).status).toBe(422);
+    const draft = await f.request(endpoint, 'seed', 'POST', { draft: { slug: 'private-submission', name: 'CANARY_CANDIDATE_SUBMISSION', kind: 'tool' } });
+    expect(draft.status).toBe(200);
+    expect((await f.request('/api/v1/entries/private-submission')).status).toBe(404);
+    const saved = await f.get('/api/v1/entries/private-submission', 'owner');
+    expect(saved).toMatchObject({ stage: 'candidate', visibility: 'owner' });
+    expect((await f.request('/api/v1/owner/triage/' + saved.id, 'owner', 'PATCH', { stage: 'tracked', visibility: 'signed_in' })).status).toBe(200);
+    expect(await f.get('/api/v1/me/submissions', 'other')).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: submission.id, resulting_entry_id: saved.id })]) });
+  });
+
+  it('compares current-run candidates and reserves supersession edges for the owner action', async () => {
+    const f = fixture();
+    const candidate = { kind: 'model', vendor: 'Morrow Vale', family: 'Amber Loom', run_id: id(801) };
+    for (const version of ['2.0-rc.1', '3.0']) {
+      const response = await f.request('/api/v1/svc/entries', 'seed', 'POST', { ...candidate, version, slug: 'candidate-' + version[0], name: 'Sample family ' + version });
+      expect(response.status).toBe(200);
+    }
+    const newer = await f.get('/api/v1/entries/candidate-3', 'owner');
+    const prerelease = await f.get('/api/v1/entries/candidate-2', 'owner');
+    const items = (await f.get('/api/v1/svc/supersession-candidates?run_id=' + id(801), 'seed')).items;
+    expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ newer: newer.id, older: id(1), basis: 'family_version' })]));
+    expect(items).not.toEqual(expect.arrayContaining([expect.objectContaining({ newer: prerelease.id, older: id(1) })]));
+    expect((await f.request('/api/v1/svc/entries/' + id(1), 'seed', 'PATCH', { superseded_by: id(16) })).status).toBe(422);
+    expect((await f.request('/api/v1/owner/supersede/' + id(1), 'owner', 'POST', { newer: id(16) })).status).toBe(409);
+  });
+
+  it('records just one result and notification when assessors race', async () => {
+    const f = fixture();
+    const submission = id(853);
+    const endpoint = '/api/v1/svc/assessed/' + submission;
+    const batch = f.storage.batch;
+    let waiting!: () => void;
+    let resume!: () => void;
+    const paused = new Promise<void>(resolve => { waiting = resolve; });
+    const finished = new Promise<void>(resolve => { resume = resolve; });
+    f.storage.batch = async statements => {
+      if (statements.some(statement => statement.sql.startsWith('UPDATE submissions SET state = CASE') && statement.values.includes(id(1)))) {
+        waiting();
+        await finished;
+      }
+      await batch(statements);
+    };
+    const first = f.request(endpoint, 'seed', 'POST', { resulting_entry_id: id(1) });
+    await paused;
+    const second = await f.request(endpoint, 'seed', 'POST', { resulting_entry_id: id(2) });
+    resume();
+    expect(second.status).toBe(200);
+    expect((await first).status).toBe(409);
+    expect(await f.storage.all(f.q("SELECT id FROM events WHERE kind = 'submission_assessed'"))).toHaveLength(1);
+    expect(await f.storage.all(f.q('SELECT resulting_entry_id FROM submissions WHERE id = ?', submission))).toEqual([{ resulting_entry_id: id(2) }]);
+  });
+
+  it('rejects invalid host, technique, need, release, and watch records', async () => {
+    const f = fixture();
+    const invalid: [string, Record<string, unknown>][] = [
+      ['host-profiles', { label: 'Sample', memory_gb: -1 }],
+      ['fit', { entry_id: id(1), host_profile_id: id(820), tier: 'runs_now', basis: 'estimated', tricks: { arbitrary: true } }],
+      ['unlocks', { technique_id: id(1), model_id: id(3) }],
+      ['entries', { kind: 'release', slug: 'invalid-release', name: 'Sample', parent_id: id(12), visibility: 'public' }],
+    ];
+    for (const [resource, input] of invalid) expect((await f.request('/api/v1/svc/' + resource, 'seed', 'POST', input)).status).toBeGreaterThanOrEqual(400);
+    expect((await f.request('/api/v1/owner/leverage', 'owner', 'POST', { entry_id: id(1), need_id: id(810), destination: 'Other destination', effort: 'small', note: 'Sample' })).status).toBeGreaterThanOrEqual(400);
+    expect((await f.request('/api/v1/me/watches/' + id(1), 'member', 'PUT', { triggers: [null] })).status).toBe(422);
+  });
+
+  it('inherits a release parent tier and derives memory classes from visible verified facts', async () => {
+    const f = fixture();
+    expect(await f.get('/api/v1/entries/stonewing')).toMatchObject({ memory_gb: 24 });
+    expect(await f.get('/api/v1/entries/fen-glass-reader')).toMatchObject({ memory_gb: null });
+    expect((await f.request('/api/v1/owner/entries/' + id(1), 'owner', 'PATCH', { visibility: 'owner' })).status).toBe(200);
+    expect((await f.request('/api/v1/entries/amber-release')).status).toBe(404);
+    expect(await f.get('/api/v1/entries/amber-release', 'owner')).toMatchObject({ parent_id: id(1) });
+  });
 });

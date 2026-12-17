@@ -42,10 +42,12 @@ The `ingest` role can write records under `/svc`. The `reader` role can read sco
 | `POST /svc/reports`, `/svc/host-profiles`, `/svc/fit`, `/svc/tricks`, `/svc/measurements`, `/svc/unlocks` | Save owner research records and attachments. |
 | `POST /svc/report-chunks/{id}` | Upload one numbered part to a chunked report. Each part is immutable and limited to 64,000 UTF-8 bytes. |
 | `PATCH /svc/rechecks/{id}` | Set or clear a recheck date, with an optional `recheck_kind` of `deadline`, `price`, or `release`. |
-| `GET /svc/pending-submissions`, `POST /svc/assessed/{id}` | Read owner-approved submissions and link them to assessed entries. The optional `run_id` records the assessment in the run ledger. |
+| `GET /svc/pending-submissions`, `POST /svc/assessed/{id}` | Read owner-approved material and assess it using a signed-in-visible `resulting_entry_id` or a `draft` with a new entry identity. A draft starts as an owner-only candidate. The optional `run_id` records the assessment in the run ledger. |
 | `GET /svc/carryover`, `/svc/seen`, `/svc/supersession-candidates`, `/svc/dispositions` | Read undecided work, passed triggers, fingerprint matches, replacement suggestions, and choice history. |
 | `POST /svc/dispositions` | Append a decision with `entry_id` and an optional `disposition` of `picked`, `deferred`, `watching`, or `done`. The default is `watching`. A pick can include a `proposal` with a `destination` and proposal `disposition` such as `build_feature`. The optional `run_id` records the decision and proposal in the run. The ingest role gets 403 for `declined`. |
 | `GET /svc/changes`, `/svc/export` | Read current changes or retrieve the versioned export. `tier=public` returns the publication-safe file set. |
+
+Supersession suggestions accept `run_id` to compare findings from that run against active tracked entries. Entries and releases inherit restrictions from their related records. A release requires a non-release parent, and supersession pointers are set through the owner action.
 
 A batch can resolve missing entry and source IDs using `entry_slug` and `source_url` after processing the entry and source collections. Sweep, dream, exchange, submission, and fingerprinted harvests create owner-only candidates. Known fingerprints return `action: already_seen` and can attach the existing ID to a run. The original record stays intact. A chunked report starts with `body: ""` and `parts` between 1 and 16. The parts use indexes starting at 1, and the assembled report is visible after every part arrives. Request field names and enums appear in OpenAPI. This is a small sample batch.
 

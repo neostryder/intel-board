@@ -96,6 +96,7 @@ export class Writer {
       }
       if (clean.stage === 'candidate' || (clean.stage === undefined && existing?.stage === 'candidate')) clean.visibility = 'owner';
       if (effective.kind === 'release' && !effective.parent_id) reject(422, 'A release requires a parent entry');
+      if (clean.house_status === 'superseded' && !existing?.superseded_by) reject(422, 'Set supersession through the owner action');
       if ([effective.active_params, effective.memory_gb].some(item => typeof item === 'number' && item < 0)) reject(422, 'Size must be nonnegative');
       clean.updated_at = this.now;
       clean.created_at = String(existing?.created_at ?? this.now);

@@ -5,6 +5,8 @@ import type { Row } from './ports';
 import { Reader, recheckDue } from './read';
 import { array, record, value } from './rules';
 import type { Table } from './rules';
+import { validateServiceBody } from './service-schema';
+import { newerVersion } from './supersession';
 import { insert, Writer } from './write';
 
 const backed: Record<string, Table> = {
@@ -60,18 +62,21 @@ export async function serviceRead(scope: RequestScope, resource: string) {
   if (resource === 'supersession-candidates') {
     const { entries } = await reader.board();
     const candidates: Row[] = [];
-    const tracked = entries.filter(row => row.stage === 'tracked' && row.kind !== 'release');
-    const version = new Intl.Collator('en-US', { numeric: true });
-    for (const newer of tracked) {
+    const tracked = entries.filter(row => row.stage === 'tracked' && row.kind !== 'release' && !row.superseded_by);
+    const run = url.searchParams.get('run_id');
+    const touched = run ? new Set((await reader.runEntryIds(String(value('id', run)))).map(row => row.entry_id)) : null;
+    const incoming = entries.filter(row => row.stage !== 'archived' && row.kind !== 'release' && !row.superseded_by && (!touched || touched.has(row.id)));
+    const familyKey = (row: Row) => row.vendor && row.family ? JSON.stringify([String(row.vendor).toLowerCase(), String(row.family).toLowerCase()]) : null;
+    for (const newer of incoming) {
       for (const older of tracked) {
-        if (older.id === newer.id || older.superseded_by || newer.superseded_by) continue;
-        const family = older.vendor && older.family && older.version && newer.version && older.vendor === newer.vendor && older.family === newer.family && version.compare(String(newer.version), String(older.version)) > 0;
+        if (older.id === newer.id) continue;
+        const family = familyKey(older) && familyKey(older) === familyKey(newer) && newerVersion(newer.version, older.version);
         const peer = newer.memory_gb != null && older.memory_gb != null && Number(newer.memory_gb) <= Number(older.memory_gb) &&
           (newer.standings as Row[]).some(a => (older.standings as Row[]).some(b => a.slug === b.slug && Number(a.rank) < Number(b.rank)));
         if (family || peer) candidates.push({ id: newer.id + ':' + older.id, newer: newer.id, older: older.id, basis: family ? 'family_version' : 'arena_footprint' });
       }
     }
-    return page(candidates, url);
+    return page(candidates.sort((a, b) => String(a.id).localeCompare(String(b.id))), url);
   }
   return reject(404, 'Service route not found');
 }
@@ -90,6 +95,9 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
   if (key.length > 128 || !/^[\x21-\x7e]+$/.test(key)) reject(400, 'Invalid idempotency key');
   const replay = await writer.replay(key, input);
   if (replay) return replay;
+  if (resource === 'dispositions' && input.disposition === 'declined') reject(403, 'Only an owner can decline an entry');
+  if (!Object.hasOwn(backed, resource) && !['assessments', 'assessed', 'batch', 'dispositions', 'rechecks', 'report-chunks'].includes(resource)) reject(404, 'Service route not found');
+  validateServiceBody(resource, scope.request.method, id, input, Object.hasOwn(backed, resource));
   let output: Row;
   if (resource === 'batch') {
     const allowed = ['entries', 'sources', 'facts', 'sightings', 'reports', 'fit', 'measurements', 'links', 'source-links'];
@@ -131,7 +139,6 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
   } else if (resource === 'dispositions' && !id && scope.request.method === 'POST') {
     const { proposal, run_id, ...decision } = input;
     const disposition = decision.disposition === undefined ? 'watching' : decision.disposition;
-    if (disposition === 'declined') reject(403, 'Only an owner can decline an entry');
     if (proposal !== undefined && disposition !== 'picked') reject(422, 'Only a pick can include a proposal');
     if (run_id !== undefined) await writer.touchRun(value('id', run_id), 'entry', value('id', decision.entry_id));
     output = writer.disposition({ ...decision, disposition });
@@ -147,7 +154,7 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     if (input.recheck_after === undefined || Object.keys(input).some(key => !['recheck_after', 'recheck_kind', 'run_id'].includes(key))) reject(422, 'Invalid recheck fields');
     output = await writer.save('entries', input, id);
   } else if (resource === 'assessed' && id) {
-    if (Object.keys(input).some(key => !['resulting_entry_id', 'run_id'].includes(key))) reject(422, 'Unexpected assessment field');
+    if (Object.keys(input).some(key => !['resulting_entry_id', 'draft', 'run_id'].includes(key)) || (input.resulting_entry_id === undefined) === (input.draft === undefined)) reject(422, 'Supply one resulting entry ID or draft');
     const run = value('id', input.run_id ?? null);
     if (run) {
       const ledger = requireItem(await writer.find('runs', 'id', run));
@@ -155,11 +162,27 @@ export async function serviceWrite(scope: RequestScope, resource: string, id?: s
     }
     const row = requireItem(await writer.find('submissions', 'id', id));
     if (row.state !== 'approved' && row.state !== 'assessed') reject(409, 'Submission is not approved');
-    const entry = value('id', input.resulting_entry_id);
-    requireItem(await writer.find('entries', 'id', entry));
-    if (row.state === 'assessed' && row.resulting_entry_id !== entry) reject(409, 'Submission already has a result');
+    let entry;
+    if (input.draft !== undefined) {
+      if (row.state === 'assessed') reject(409, 'Submission already has a result');
+      const draft = record(input.draft);
+      if (['stage', 'visibility', 'fingerprint', 'run_id'].some(field => Object.hasOwn(draft, field))) reject(422, 'The submission controls the draft stage, visibility, and run');
+      const saved = await writer.save('entries', { ...draft, stage: 'candidate', visibility: 'owner' });
+      if (saved.action !== 'created') reject(409, 'A submission draft must have a new entry identity');
+      entry = String(saved.id);
+    } else {
+      entry = value('id', input.resulting_entry_id);
+      if (typeof entry !== 'string') reject(422, 'A result entry ID is required');
+      if (row.state === 'assessed' && row.resulting_entry_id !== entry) reject(409, 'Submission already has a result');
+      if (row.state === 'approved') {
+        const [result] = await writer.storage.all(q("SELECT id FROM visible_entries WHERE id = ? AND tier = 'signed_in'", entry));
+        if (!result) reject(422, 'The result must be visible to signed-in users or supplied as a new draft');
+      }
+    }
     if (row.state === 'approved') {
-      writer.add(q('UPDATE submissions SET state = ?, resulting_entry_id = ? WHERE id = ? AND state = ?', 'assessed', entry, id, 'approved'));
+      writer.add(q(`UPDATE submissions SET state = CASE WHEN state = 'approved' AND (? OR EXISTS (
+        SELECT 1 FROM visible_entries WHERE id = ? AND tier = 'signed_in')) THEN 'assessed' ELSE NULL END, resulting_entry_id = ? WHERE id = ?`,
+      Number(input.draft !== undefined), entry, entry, id));
       writer.event('submission_assessed', { user_id: String(row.user_id), visibility: 'signed_in' });
       if (run) {
         writer.add(q('INSERT INTO run_entries (run_id, entry_id) VALUES (?, ?) ON CONFLICT DO NOTHING', run, entry));

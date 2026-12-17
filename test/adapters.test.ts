@@ -5,10 +5,23 @@ import { adapters, ports } from '../src/adapters';
 import { base64url, d1Storage, fixedClock, hmac, q, systemClock } from '../src/ports';
 import type { D1 } from '../src/ports';
 import { fixture } from './fixture';
-import { migrations } from './sqlite';
+import { migrations, sqlite } from './sqlite';
 import { signals } from '../src/signals';
+import { vocab } from '../src/vocab';
 
 describe('adapter contracts', () => {
+  it('applies new migrations after a seeded previous database and matches the controlled vocabulary', async () => {
+    const previous = migrations.filter(name => name < '0004');
+    const { db, storage } = sqlite(previous);
+    db.exec(readFileSync(new URL('../seed/sample.sql', import.meta.url), 'utf8'));
+    for (const name of migrations.slice(previous.length)) db.exec(readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8'));
+    expect(await storage.all(q('PRAGMA foreign_key_check'))).toEqual([]);
+    const terms = await storage.all(q('SELECT domain, value FROM controlled_terms ORDER BY domain, value'));
+    const expected = Object.entries(vocab).sort(([a], [b]) => a < b ? -1 : 1).flatMap(([domain, values]) => [...values].sort().map(value => ({ domain, value })));
+    expect(terms).toEqual(expected);
+    expect(await storage.all(q('SELECT count(*) AS total FROM assessment_scores WHERE criterion_name IS NULL OR criterion_weight IS NULL'))).toEqual([{ total: 0 }]);
+    db.close();
+  });
   it('runs transactions against real local D1 with foreign keys', async () => {
     const instance = new Miniflare({
       workers: [{

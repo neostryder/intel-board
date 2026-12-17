@@ -24,6 +24,8 @@
 - [signed_in] The activity ribbon matches watch triggers as soon as a visible event is written.
 - [public] Source kinds and visible arena membership filter the full result before pagination.
 - [owner] Composite workflow collections have stable cursors and detail keys.
+- [owner] Record guards validate fit, needs, releases, watch rules, and supersession relationships.
+- [service] Submission assessment records one result and supports explicit private drafts. Exact URL deduplication searches the full ledger and the catalog.
 
 ### Security
 

@@ -9,6 +9,7 @@ import { array, record, value } from './rules';
 import type { Table } from './rules';
 import { latestDispositions } from './service';
 import { deliverRouted } from './signals';
+import { mergeLinks } from './supersession';
 import { insert, Writer } from './write';
 
 const writable: Record<string, Table> = {
@@ -69,7 +70,7 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
     if (state === 'declined' && !reason) reject(422, 'A public decline reason is required');
     const duplicate = value('id', input.duplicate_of ?? null);
     if (duplicate === key) reject(422, 'A submission cannot duplicate itself');
-    writer.add(q('UPDATE submissions SET state = ?, decline_reason = ?, duplicate_of = coalesce(?, duplicate_of), decided_by = ?, decided_at = ? WHERE id = ? AND state = ?', String(state), reason, duplicate, principal.user, writer.now, key, String(submission.state)));
+    writer.add(q('UPDATE submissions SET state = CASE WHEN state = ? THEN ? ELSE NULL END, decline_reason = ?, duplicate_of = coalesce(?, duplicate_of), decided_by = ?, decided_at = ? WHERE id = ?', String(submission.state), String(state), reason, duplicate, principal.user, writer.now, key));
     writer.event('submission_' + state, { user_id: String(submission.user_id), visibility: 'signed_in' });
     result = { id: key, state };
   } else if (resource === 'assessments' && key) {
@@ -103,36 +104,15 @@ export async function ownerRoute(scope: RequestScope, reader: Reader, resource: 
   } else if (['supersede', 'merge'].includes(resource) && key) {
     const entry = requireItem(await writer.find('entries', 'id', key));
     const newer = requireItem(await writer.find('entries', 'id', String(input.newer)));
-    let cursor: Row | undefined = newer;
-    const visited = new Set([key]);
-    while (cursor) {
-      const id = String(cursor.id);
-      if (visited.has(id)) reject(409, 'Supersession would create a cycle');
-      visited.add(id);
-      cursor = cursor.superseded_by ? await writer.find('entries', 'id', String(cursor.superseded_by)) : undefined;
-    }
+    if (entry.superseded_by || newer.stage === 'archived') reject(409, 'Supersession requires an unresolved entry and an active replacement');
     const reason = value('note', input.reason ?? null);
     writer.add(insert('supersessions', { older: key, newer: String(newer.id), reason, decided_at: writer.now }));
+    const refs = await reader.supersessionRefs(key);
     result = await writer.save('entries', {
-      superseded_by: newer.id, house_status: 'superseded', ...(resource === 'merge' ? { stage: 'archived', visibility: 'owner' } : {}),
+      ...(resource === 'merge' ? { stage: 'archived', visibility: 'owner' } : {}),
     }, key);
-    if (resource === 'merge') {
-      const keep = String(newer.id);
-      const levels = ['public', 'signed_in', 'owner'];
-      const from = entry.stage === 'tracked' ? levels.indexOf(String(entry.visibility)) : 2;
-      const to = newer.stage === 'tracked' ? levels.indexOf(String(newer.visibility)) : 2;
-      const rank = Math.max(from, to);
-      // Tags and links inherit their entry's visibility and lack independent tiers.
-      if (to >= from) writer.add(q('INSERT OR IGNORE INTO entry_tags (entry_id, tag) SELECT ?, tag FROM entry_tags WHERE entry_id = ?', keep, key));
-      for (const table of ['entry_facts', 'entry_links', 'sightings']) {
-        if (table === 'entry_links' && to < from) continue;
-        writer.add(table === 'entry_links' ? q('UPDATE entry_links SET entry_id = ? WHERE entry_id = ?', keep, key) :
-          q('UPDATE ' + table + ' SET entry_id = ?, visibility = CASE WHEN visibility = ? OR ? = ? THEN ? WHEN visibility = ? OR ? = ? THEN ? ELSE ? END WHERE entry_id = ?',
-            keep, 'owner', rank, 2, 'owner', 'signed_in', rank, 1, 'signed_in', 'public', key));
-      }
-    }
-    writer.event('superseded', { entry_id: key, visibility: entry.visibility === newer.visibility ? String(entry.visibility) : 'owner' });
-    const refs = (await reader.workflow('external_refs')).filter(row => row.entry_id === entry.id);
+    if (resource === 'merge') mergeLinks(writer, entry, newer);
+    writer.event('superseded', { entry_id: key, replacement_id: String(newer.id), visibility: entry.visibility === newer.visibility ? String(entry.visibility) : 'owner' });
     delivery = writer.id();
     writer.add(insert('notifier_queue', { id: delivery, kind: 'superseded', payload: JSON.stringify({ older: key, newer: newer.id, reason, refs }) }));
   } else if (Object.hasOwn(writable, resource)) {
