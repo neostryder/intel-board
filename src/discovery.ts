@@ -71,7 +71,7 @@ export async function discovery(scope: RequestScope, reader: Reader) {
   const renderer = renderers.select(setting(ports.env, 'RENDERER', 'codex'), scope);
   const send = (content: string, type: string) => representation(request, meta ? publicPrincipal : principal, content, type);
   const text = 'text/plain; charset=utf-8';
-  if (pathname === '/robots.txt') return send('User-agent: *\nDisallow: /api/\nDisallow: /auth/\nDisallow: /me\nSitemap: ' + origin + '/sitemap.xml\n', text);
+  if (pathname === '/robots.txt') return send('User-agent: *\nDisallow: /api/\nDisallow: /auth/\nDisallow: /auth/owner\nDisallow: /me\nSitemap: ' + origin + '/sitemap.xml\n', text);
   if (pathname === '/llms.txt' || pathname === '/llms-full.txt') return send(guide + (pathname === '/llms-full.txt' ? detailGuide : ''), text);
   const publicReader = new Reader(ports.storage, publicPrincipal);
   if (pathname === '/sitemap.xml') {

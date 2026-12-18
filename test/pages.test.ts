@@ -1,12 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import type { HTMLAnchorElement, HTMLButtonElement, HTMLInputElement } from 'happy-dom';
-import { afterAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { fixture, id } from './fixture';
 import type { Caller } from './fixture';
 import type { Row } from '../src/ports';
 
 const window = new Window({ url: 'http://localhost', settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
+beforeAll(() => {
+  const globals = ['document', 'navigator', 'location', 'history', 'HTMLElement', 'customElements', 'CustomEvent', 'localStorage', 'sessionStorage', 'FormData'] as const;
+  for (const name of globals) vi.stubGlobal(name, window[name]);
+  vi.stubGlobal('window', window);
+  vi.stubGlobal('matchMedia', window.matchMedia.bind(window));
+  vi.stubGlobal('getComputedStyle', window.getComputedStyle.bind(window));
+});
 afterAll(async () => {
   window.document.body.innerHTML = '';
   await window.happyDOM.close();
@@ -28,11 +35,6 @@ it('renders every registered page from the real seeded API in a DOM', async () =
     UPDATE submissions SET state = 'assessed', resulting_entry_id = '${id(1)}' WHERE id = '${id(850)}';
     INSERT INTO events(id,kind,entry_id,occurred_at,visibility)
     VALUES ('${id(893)}','status_changed','${id(1)}','2026-12-17T12:00:00.000Z','public');`);
-  const globals = ['document', 'navigator', 'location', 'history', 'HTMLElement', 'customElements', 'CustomEvent', 'localStorage', 'FormData'] as const;
-  for (const name of globals) vi.stubGlobal(name, window[name]);
-  vi.stubGlobal('window', window);
-  vi.stubGlobal('matchMedia', window.matchMedia.bind(window));
-  vi.stubGlobal('getComputedStyle', window.getComputedStyle.bind(window));
   let caller: Caller = 'owner';
   let delaySearch = false;
   let releaseSearch: (() => void) | undefined;
@@ -162,6 +164,53 @@ it('renders every registered page from the real seeded API in a DOM', async () =
   window.document.body.innerHTML = '<intel-app></intel-app>';
   core.role.tier = 'public';
   await vi.waitFor(() => expect(window.document.querySelector('main h1')?.textContent).toBe('Sign in required'));
+});
+
+it('navigates once for owner API failures and offers a sign-in link when they persist', async () => {
+  const f = fixture();
+  const path = '/runs?limit=1&view=all';
+  const next = '/auth/owner?next=%2Fruns%3Flimit%3D1%26view%3Dall';
+  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  let networkFailure = true;
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path.startsWith('/api/v1/owner/')) {
+      if (networkFailure) throw new TypeError('Failed to fetch');
+      return new Response(null, { status: 401 });
+    }
+    return f.request(path, 'owner', init?.method);
+  });
+  const core = await import(new URL('../public/core.js', import.meta.url).href);
+  await import(new URL('../public/accounts.js', import.meta.url).href);
+  try {
+    window.history.replaceState(null, '', path);
+    window.document.body.innerHTML = '<intel-app></intel-app>';
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(next));
+
+    networkFailure = false;
+    window.document.body.innerHTML = '<intel-app></intel-app>';
+    const alert = () => window.document.querySelector('main [role="alert"]');
+    await vi.waitFor(() => expect(alert()?.querySelector('h1')?.textContent).toBe('Owner sign-in could not be completed.'));
+    expect(alert()?.querySelector(`a[href="${next}"]`)?.textContent).toBe('Try again.');
+    expect(assign).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(now + 60_001);
+    for (const tier of ['public', 'signed_in']) {
+      core.role.tier = tier;
+      await expect(core.api('owner/runs')).rejects.toMatchObject({ status: 401 });
+    }
+    expect(assign).toHaveBeenCalledTimes(1);
+    core.role.tier = 'owner';
+    await expect(core.api('owner/runs')).rejects.toMatchObject({ ownerSignIn: next });
+    expect(assign).toHaveBeenCalledTimes(2);
+  } finally {
+    window.document.body.innerHTML = '';
+    window.sessionStorage.clear();
+    core.role.tier = 'public';
+    clock.mockRestore();
+    assign.mockRestore();
+  }
 });
 
 it('filters personal and owner queues before paging and scopes activity subjects to the caller', async () => {
