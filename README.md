@@ -77,4 +77,4 @@ The project ships SVG preview cards. PNG preview generation, image-based server 
 - [Deployment](docs/DEPLOY.md)
 - [Contributing and checks](docs/CONTRIBUTING.md)
 
-The repository has no project license yet. Bundled fonts retain their individual licenses.
+The project is released under the [MIT License](LICENSE). Bundled fonts retain their individual licenses.

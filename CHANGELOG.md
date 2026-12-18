@@ -11,6 +11,7 @@
 
 ### Changed
 
+- [public] The project is released under the MIT License.
 - [public] The repository scaffold now runs a native web app and a local Worker with fictional seed data.
 - [public] Requests load their own visible records, and collection pages hydrate only their selected entries.
 - [owner] Configured external reference fields can appear as private entry chips.
