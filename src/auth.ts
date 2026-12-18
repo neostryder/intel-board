@@ -6,9 +6,12 @@ function roleMap(env: Env): Record<string, Role> {
   return Object.assign(Object.create(null), parsed);
 }
 
-const service = (env: Env, actor: string): Principal | null => {
-  const role = roleMap(env)[actor];
-  return ['ingest', 'reader', 'exporter'].includes(role) ? { tier: role === 'ingest' || role === 'exporter' ? 'owner' : 'signed_in', role, actor } : null;
+// The actor is a label, never the Access client ID, so records and responses do not carry the token's identifier.
+const service = async (env: Env, subject: string): Promise<Principal | null> => {
+  const role = roleMap(env)[subject];
+  if (!['ingest', 'reader', 'exporter'].includes(role)) return null;
+  const actor = 'svc:' + role + ':' + (await sha256(subject)).slice(0, 8);
+  return { tier: role === 'ingest' || role === 'exporter' ? 'owner' : 'signed_in', role, actor };
 };
 const loopback = (hostname: string) => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
 

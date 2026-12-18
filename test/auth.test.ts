@@ -28,6 +28,9 @@ describe('identity and human access', () => {
     expect(await request({ sub: 'person', email: 'owner@example.com' })).toMatchObject({ tier: 'owner' });
     expect(await request({ sub: 'person', email: 'member@example.com' })).toMatchObject({ tier: 'signed_in' });
     expect(await request({ common_name: 'worker' })).toMatchObject({ role: 'ingest' });
+    const principal = await request({ common_name: 'worker' });
+    expect(principal?.actor).toMatch(/^svc:ingest:[0-9a-f]{8}$/);
+    expect(principal?.actor).not.toContain('worker');
     expect(await request({ common_name: 'unknown' })).toBeNull();
     expect(await request({ common_name: 'worker', aud: 'elsewhere' })).toBeNull();
     expect(await request({ common_name: 'worker', exp: 0 })).toBeNull();
