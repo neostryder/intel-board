@@ -75,6 +75,12 @@ document.addEventListener('submit', async event => {
     }
   } catch (error) {
     message.textContent = error.message;
+    if (error.ownerSignIn) {
+      const link = document.createElement('a');
+      link.href = error.ownerSignIn;
+      link.textContent = 'Try again.';
+      message.append(' ', link);
+    }
     submit.disabled = false;
   }
 });

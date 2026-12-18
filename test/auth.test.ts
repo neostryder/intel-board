@@ -68,8 +68,48 @@ describe('identity and human access', () => {
     expect(await authenticate('/api/v1/owner/events', { ...human, aud: ['board'] })).toBeNull();
     expect(await authenticate('/api/v1/owner/events', { ...human, aud: ['owner'] })).toMatchObject({ tier: 'owner' });
     expect(await authenticate('/auth/login', { ...human, aud: ['owner'] })).toBeNull();
+    expect(await authenticate('/auth/login', { ...human, aud: ['board'] })).toMatchObject({ tier: 'owner' });
+    expect(await authenticate('/auth/owner', { ...human, aud: ['board'] }, true)).toBeNull();
+    expect(await authenticate('/auth/owner', { ...human, aud: ['owner'] }, true)).toMatchObject({ tier: 'owner' });
+    expect(await authenticate('/auth/owner', { ...service, aud: ['service'] })).toBeNull();
     expect(await authenticate('/mcp', { ...human, aud: ['board'], iss: 'https://wrong.example' })).toBeNull();
     expect(await authenticate('/mcp', { ...human, aud: ['board'] }, true)).toMatchObject({ tier: 'owner' });
+    expect(await authenticate('/mcp', { ...human, aud: ['owner'] }, true)).toMatchObject({ tier: 'owner' });
+  });
+
+  it('completes the owner sign-in hop with an owner Access cookie and a same-origin next path', async () => {
+    const f = fixture();
+    const { jwk, sign } = await accessSigner('owner-hop');
+    ports.transport.register('owner-hop-fixture', () => ({ async fetch() { return Response.json({ keys: [jwk] }); } }));
+    Object.assign(f.env, env, { IDENTITY: 'access', CLOCK: 'system', LOCAL_DEV: 'false', TRANSPORT: 'owner-hop-fixture' });
+    const claims = { sub: 'person', email: 'owner@example.com', exp: Date.now() / 1000 + 600 };
+    const request = (next: string, token: string) => worker.fetch(new Request(origin + '/auth/owner?next=' + encodeURIComponent(next), {
+      headers: { Cookie: 'CF_Authorization=' + token },
+    }), f.env);
+    const owner = await sign({ ...claims, aud: ['owner'] });
+    const next = '/runs?limit=1';
+    const response = await request(next, owner);
+    expect(response.status).toBe(303);
+    expect(response.headers.get('Location')).toBe(next);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const external = await request('//example.net/runs', owner);
+    expect(external.status).toBe(303);
+    expect(external.headers.get('Location')).toBe('/');
+    expect((await request(next, await sign({ ...claims, aud: ['board'] }))).status).toBe(401);
+    expect((await request(next, await sign({ ...claims, aud: ['owner'], email: 'member@example.com' }))).status).toBe(403);
+    expect((await worker.fetch(new Request(origin + '/auth/owner'), f.env)).status).toBe(401);
+  });
+
+  it('allows the owner sign-in hop with loopback development credentials', async () => {
+    const f = fixture();
+    const local = await f.request('/auth/owner?next=%2Fruns', 'owner');
+    expect(local.status).toBe(303);
+    expect(local.headers.get('Location')).toBe('/runs');
+    expect((await f.request('/auth/owner', 'seed')).status).toBe(401);
+    const post = await f.request('/auth/owner', 'owner', 'POST');
+    expect(post.status).toBe(405);
+    expect(post.headers.get('Allow')).toBe('GET');
+    expect(await (await f.request('/robots.txt', 'bot')).text()).toContain('Disallow: /auth/owner\n');
   });
 
   it('verifies, rotates, and expires session cookies', async () => {

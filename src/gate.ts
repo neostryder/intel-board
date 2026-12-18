@@ -75,8 +75,11 @@ export async function gate(request: Request, env: Env, route: (scope: RequestSco
       'INSERT INTO users (id, created_at) VALUES (?, ?) ON CONFLICT(id) DO NOTHING',
       identity.user, ports.clock.now().toISOString(),
     )]);
-    if (pathname === '/auth/login') {
+    if (pathname === '/auth/login' || pathname === '/auth/owner') {
+      const owner = pathname === '/auth/owner';
+      if (owner && request.method !== 'GET') return secure(problem(405, 'Owner sign-in requires GET', { Allow: 'GET' }));
       if (!identity?.user) return secure(problem(401, 'Verified sign-in required'));
+      if (owner && identity.tier !== 'owner') return secure(problem(403, 'Owner access is required'));
       return secure(new Response(null, { status: 303, headers: { Location: nextPath(url.searchParams.get('next'), request), 'Cache-Control': 'no-store' } }));
     }
     if (pathname === '/auth/logout') {

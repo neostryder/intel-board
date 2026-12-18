@@ -85,7 +85,8 @@ export function accessIdentity(env: Env, clock: Clock, transport: Transport): Id
           if (!matches(serviceAudience) || matches(signInAudience) || matches(ownerAudience) || claims.sub !== '' || claims.email !== undefined || typeof claims.common_name !== 'string' || !claims.common_name) return null;
         } else {
           if (matches(serviceAudience) || claims.common_name !== undefined || typeof claims.sub !== 'string' || !claims.sub || typeof claims.email !== 'string' || !claims.email) return null;
-          if (path === '/auth/login' ? !matches(signInAudience) : path.startsWith('/api/v1/owner/') || path === '/api/v1/owner' ? !matches(ownerAudience) : !matches(signInAudience) && !matches(ownerAudience)) return null;
+          const ownerPath = path === '/auth/owner' || path === '/api/v1/owner' || path.startsWith('/api/v1/owner/');
+          if (path === '/auth/login' ? !matches(signInAudience) : ownerPath ? !matches(ownerAudience) : !matches(signInAudience) && !matches(ownerAudience)) return null;
         }
         if (typeof claims.exp !== 'number' || claims.exp <= now / 1000 || (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > now / 1000))) return null;
         if (now >= expires) await refresh();

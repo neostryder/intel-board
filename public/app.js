@@ -161,10 +161,10 @@ class IntelApp extends HTMLElement {
       if (focus) (main.querySelector('h1[tabindex="-1"]') ?? main).focus({ preventScroll: true });
     } catch (error) {
       if (controller.signal.aborted) return;
-      const title = navigator.onLine ? (error.message || 'The page could not load') : 'The board is offline';
+      const title = navigator.onLine || error.ownerSignIn ? (error.message || 'The page could not load') : 'The board is offline';
       const verify = error.status === 403 && error.verification;
       const retry = ![401, 403, 404].includes(error.status);
-      const action = verify ? '<a class="button primary" href="' + h(url.pathname + url.search) + '" data-reload>Verify access</a>' : retry ? '<button type="button" class="primary" data-action="retry">' + icon('retry') + 'Try again</button>' : '';
+      const action = error.ownerSignIn ? '<a class="button primary" href="' + h(error.ownerSignIn) + '" data-reload>Try again.</a>' : verify ? '<a class="button primary" href="' + h(url.pathname + url.search) + '" data-reload>Verify access</a>' : retry ? '<button type="button" class="primary" data-action="retry">' + icon('retry') + 'Try again</button>' : '';
       const detail = !navigator.onLine ? 'Local preferences still work. The board reloads when the connection returns.' : verify ? 'Verification is required to continue.' : error.status === 403 ? 'This account does not have permission to open this page.' : error.status === 404 ? 'The record may have moved, or it is not visible to this account.' : 'The board could not complete the request.';
       main.innerHTML = `<section class="panel state-panel" role="alert"><span class="state-icon">${icon('alert')}</span><h1 tabindex="-1">${h(title)}</h1><p class="lede">${h(detail)}</p><div class="actions">${action}<a class="button" href="/">Open the board</a></div></section>`;
       document.title = title + ' | Intel';

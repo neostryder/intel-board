@@ -38,6 +38,7 @@
 - [public] Changes link to visible entries, source filters apply before paging, and permission failures show an access-denied state.
 - [signed_in] Personal collections can page through their records. Dossiers load the current entry's personal data, and My board links watch activity and assessed submissions to their records.
 - [owner] Queues and the run ledger use cursors. The fit board counts distinct models per host, and workflow views link needs, reference records, measurement hosts, and unlocks.
+- [owner] Owner pages obtain the owner Access cookie through `/auth/owner` and offer a retry link if the owner API still fails.
 
 ### Security
 

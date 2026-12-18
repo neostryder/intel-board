@@ -56,6 +56,8 @@ A signed human cookie grants public access. A verified Access user can also see 
 
 The service identity is mapped to an ingest, reader, or exporter role. The export role is required for full exports. Access assertions are checked against the configured issuer, audiences, expiration, and JWKS. Production deploys should follow the [deployment guide](docs/DEPLOY.md).
 
+The owner Access application must list `/auth/owner` alongside `/api/v1/owner/*` as destinations. Access uses one cookie per host, and that cookie carries one application audience. An owner page uses `/auth/owner` once per tab session when it needs the owner cookie. The page offers a retry link if access still fails within 60 seconds.
+
 ## Adapters
 
 The Worker ships D1 storage, Access and local identity, Turnstile and local human checks, a D1 rate limiter, heuristic and HTTP scanners, lexical and HTTP embedding options, webhook or disabled notifications, pull or webhook export, and system and fixed clocks. The CLI supports environment, keychain, and command credential providers. The [adapter guide](docs/ADAPTERS.md) documents registration, transport, and configuration.

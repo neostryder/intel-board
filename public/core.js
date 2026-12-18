@@ -67,10 +67,31 @@ export const url = value => {
   catch { return '#'; }
 };
 
+function ownerSignInError() {
+  const ownerSignIn = '/auth/owner?next=' + slug(location.pathname + location.search);
+  const error = Object.assign(new Error('Owner sign-in could not be completed.'), { ownerSignIn });
+  try {
+    const now = Date.now();
+    if (Number(sessionStorage.getItem('intel.ownerSignInUntil')) > now) return error;
+    sessionStorage.setItem('intel.ownerSignInUntil', String(now + 60_000));
+  } catch { return error; }
+  location.assign(ownerSignIn);
+  return error;
+}
+
 export async function api(path, options = {}) {
   const { method = 'GET', data, signal } = options;
-  const response = await fetch('/api/v1/' + path, { method, signal, headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data) });
+  const body = data === undefined ? undefined : JSON.stringify(data);
+  const ownerRequest = () => role.tier === 'owner' && /^owner(?:[/?]|$)/.test(path);
+  let response;
+  try {
+    response = await fetch('/api/v1/' + path, { method, signal, headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body });
+  } catch (error) {
+    if (error instanceof TypeError && ownerRequest()) throw ownerSignInError();
+    throw error;
+  }
   if (response.ok) return response.json();
+  if (response.status === 401 && ownerRequest()) throw ownerSignInError();
   const result = await response.json().catch(() => ({}));
   throw Object.assign(new Error(result.title || 'The request failed'), {
     status: response.status, verification: result.verification === '/__human/verify',
